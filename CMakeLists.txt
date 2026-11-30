@@ -37,6 +37,7 @@ add_subdirectory(./faces/snake)
 add_subdirectory(./faces/heart)
 add_subdirectory(./faces/life)
 add_subdirectory(./faces/cat)
+add_subdirectory("./faces/claude crab")
 
 # Add header file directory
 include_directories(./lib/Config)
@@ -50,6 +51,7 @@ include_directories(./faces/snake)
 include_directories(./faces/heart)
 include_directories(./faces/life)
 include_directories(./faces/cat)
+include_directories("./faces/claude crab")
 
 target_link_libraries(main PRIVATE
     Config
@@ -63,6 +65,7 @@ target_link_libraries(main PRIVATE
     Heart
     Life
     Cat
+    Crab
     pico_stdlib
     hardware_pio
     hardware_gpio

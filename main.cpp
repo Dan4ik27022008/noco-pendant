@@ -2,6 +2,7 @@
 * | File      	:   main.cpp
 * | Author      :   poconoco, https://www.youtube.com/@nocomake
 * | Assisted by :   Claude AI code generation
+* | Modified by :   Warden_XD, https://github.com/Dan4ik27022008
 * | License     :   MIT
 * | Function    :   Main execution routines for pendant with IMU, 8x8 RGB LED
 *                   matrix and switchable faces.
@@ -13,10 +14,12 @@ extern "C" {
     #include "QMI8658.h"
 }
 
+#include "pico/stdlib.h"
 #include "pico/time.h"
 
 #include "Face.h"
 #include "FaceSwitcher.h"
+#include "CrabFace.h"
 #include "FluidFace.h"
 #include "MinecraftFace.h"
 #include "FlappyFace.h"
@@ -69,6 +72,17 @@ extern "C" {
 // average brightness and hue without the whole matrix visibly strobing.
 static constexpr float kBrightness = 0.3f;
 
+// Налаштування енергозбереження (вимкнення LED і WFI-сон при перевертанні вниз)
+static constexpr float kFaceDownZSign         = 1.0f;  // знак осі Z світлодіодами вниз (-1.0f або +1.0f)
+static constexpr float kFaceDownZThreshold    = 0.85f;  // наскільки рівно лежить матрицею вниз
+static constexpr float kFaceDownSleepDelaySec = 5.0f;   // затримка без рухів до вимкнення (секунд)
+static constexpr uint32_t kDeepSleepPollMs    = 80;     // інтервал апаратного WFI-сну CPU (мс)
+
+// Чутливість пробудження через сильну тряску
+static constexpr float kWakeShakeThreshold    = 0.9f;  // поріг сили поштовху (менше = легше розбудити)
+static constexpr int   kWakeRequiredShakes    = 4;      // скільки різких поштовхів потрібно
+static constexpr uint64_t kWakeShakeWindowUs  = 600000; // вікно часу для серії поштовхів (0.6 с)
+
 // Per-pixel-per-channel dither accumulators for kBrightness; persists
 // across frames regardless of which Face is currently active.
 static std::array<std::array<std::array<float, 3>, FACE_HEIGHT>, FACE_WIDTH> ditherAcc;
@@ -86,17 +100,20 @@ static inline float clampf(float x, float lo, float hi) {
 // out, reordered, or added here freely, and an entry that's never reached
 // costs no RAM and no startup time.
 static constexpr FaceFactory kFaceFactories[] = {
-    [] () -> Face * { return new FluidFace{Color{1.0f, 0.1f, 0.0f}}; },  // orange
-    [] () -> Face * { return new LifeFace{}; },
-    [] () -> Face * { return new FluidFace{Color{0.6f, 0.2f, 0.0f}}; },  // yellow
-    [] () -> Face * { return new CatFace{}; },
-    [] () -> Face * { return new FluidFace{Color{0.0f, 0.4f, 0.4f}}; },  // cyan
-    [] () -> Face * { return new FluidFace{Color{1.0f, 0.0f, 0.0f}}; },  // red
-    [] () -> Face * { return new FluidFace{Color{0.4f, 0.0f, 0.4f}}; },  // magenta
-    [] () -> Face * { return new FluidFace{Color{0.3f, 0.3f, 0.2f}}; },  // white
+    [] () -> Face * { return new CrabFace{}; },
 
-    [] () -> Face * { return new MinecraftFace{}; },
-    [] () -> Face * { return new FlappyFace{}; },
+    [] () -> Face * { return new FluidFace{Color{0.0f, 0.9f, 0.2f}}; },  // green
+    [] () -> Face * { return new FluidFace{Color{0.6f, 0.2f, 0.0f}}; },  // yellow
+    [] () -> Face * { return new FluidFace{Color{0.0f, 0.4f, 0.4f}}; },  // cyan
+    // [] () -> Face * { return new FluidFace{Color{1.0f, 0.0f, 0.0f}}; },  // red
+    // [] () -> Face * { return new FluidFace{Color{0.4f, 0.0f, 0.4f}}; },  // magenta
+    // [] () -> Face * { return new FluidFace{Color{0.3f, 0.3f, 0.2f}}; },  // white
+
+    [] () -> Face * { return new LifeFace{}; },
+    // [] () -> Face * { return new CatFace{}; },
+
+    // [] () -> Face * { return new MinecraftFace{}; },
+    // [] () -> Face * { return new FlappyFace{}; },
     [] () -> Face * { return new SnakeFace{}; },
     [] () -> Face * { return new HeartFace{}; },
 };
@@ -116,8 +133,65 @@ int main()
 
     uint64_t lastUs = time_us_64();
 
+    // Стан глибокого сну та контролю нерухомості при перевертанні вниз
+    bool isPowerSaveSleep = false;
+    float faceDownStillSec = 0.0f;
+    bool hasPrevOrient = false;
+    float prevOrient[3] = {0.0f, 0.0f, 0.0f};
+
+    float sleepBaselineAccelMag = 1.0f;
+    float prevSleepAcc[3] = {0.0f, 0.0f, 0.0f};
+    int shakeHits = 0;
+    uint64_t firstShakeUs = 0;
+
     while (1)
     {
+        if (isPowerSaveSleep) {
+            // Переводимо ядро RP2350 у WFI-сон на 80 мс для збереження заряду
+            sleep_ms(kDeepSleepPollMs);
+
+            float acc[3], gyro[3];
+            unsigned int timCount;
+            QMI8658_read_xyz(acc, gyro, &timCount);
+
+            float accelMag = sqrtf(acc[0] * acc[0] + acc[1] * acc[1] + acc[2] * acc[2]);
+            if (sleepBaselineAccelMag > 0.0f) {
+                float magDelta = fabsf(accelMag - sleepBaselineAccelMag) / sleepBaselineAccelMag;
+                float dx = (acc[0] - prevSleepAcc[0]) / sleepBaselineAccelMag;
+                float dy = (acc[1] - prevSleepAcc[1]) / sleepBaselineAccelMag;
+                float dz = (acc[2] - prevSleepAcc[2]) / sleepBaselineAccelMag;
+                float vecJerk = sqrtf(dx * dx + dy * dy + dz * dz);
+
+                float shakeStrength = (magDelta > vecJerk * 0.7f) ? magDelta : (vecJerk * 0.7f);
+                uint64_t nowUs = time_us_64();
+
+                if (shakeStrength > kWakeShakeThreshold) {
+                    if (shakeHits == 0 || (nowUs - firstShakeUs) > kWakeShakeWindowUs) {
+                        shakeHits = 1;
+                        firstShakeUs = nowUs;
+                    } else {
+                        shakeHits++;
+                    }
+
+                    if (shakeHits >= kWakeRequiredShakes) {
+                        isPowerSaveSleep = false;
+                        faceDownStillSec = 0.0f;
+                        hasPrevOrient = false;
+                        shakeHits = 0;
+                        lastUs = nowUs;
+                        continue;
+                    }
+                } else if (shakeHits > 0 && (nowUs - firstShakeUs) > kWakeShakeWindowUs) {
+                    shakeHits = 0;
+                }
+            }
+
+            prevSleepAcc[0] = acc[0];
+            prevSleepAcc[1] = acc[1];
+            prevSleepAcc[2] = acc[2];
+            continue;
+        }
+
         DEV_Delay_ms(LOOP_DELAY_MS);
 
         uint64_t nowUs = time_us_64();
@@ -144,6 +218,43 @@ int main()
             sample.orientation[2] = acc[2] / accelMag;
         } else {
             sample.orientation[0] = sample.orientation[1] = sample.orientation[2] = 0.0f;
+        }
+
+        // Перевірка положення "світлодіодами вниз" без рухів (5 секунд)
+        float orientJerk = 0.0f;
+        if (hasPrevOrient) {
+            float dx = sample.orientation[0] - prevOrient[0];
+            float dy = sample.orientation[1] - prevOrient[1];
+            float dz = sample.orientation[2] - prevOrient[2];
+            orientJerk = sqrtf(dx * dx + dy * dy + dz * dz);
+        }
+        prevOrient[0] = sample.orientation[0];
+        prevOrient[1] = sample.orientation[1];
+        prevOrient[2] = sample.orientation[2];
+        hasPrevOrient = true;
+
+        bool isFaceDown = (sample.orientation[2] * kFaceDownZSign) > kFaceDownZThreshold;
+        if (isFaceDown && orientJerk < 0.05f) {
+            faceDownStillSec += dtSeconds;
+            if (faceDownStillSec >= kFaceDownSleepDelaySec) {
+                WS2812_clear();
+                WS2812_show();
+                for (int x = 0; x < FACE_WIDTH; x++) {
+                    for (int y = 0; y < FACE_HEIGHT; y++) {
+                        ditherAcc[x][y][0] = ditherAcc[x][y][1] = ditherAcc[x][y][2] = 0.0f;
+                    }
+                }
+
+                isPowerSaveSleep = true;
+                sleepBaselineAccelMag = (accelMag > 0.0f) ? accelMag : 1.0f;
+                prevSleepAcc[0] = acc[0];
+                prevSleepAcc[1] = acc[1];
+                prevSleepAcc[2] = acc[2];
+                shakeHits = 0;
+                continue;
+            }
+        } else {
+            faceDownStillSec = 0.0f;
         }
 
         switcher.feedImu(sample);
