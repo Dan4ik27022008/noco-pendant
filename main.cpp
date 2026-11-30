@@ -79,9 +79,9 @@ static constexpr float kFaceDownSleepDelaySec = 5.0f;   // затримка бе
 static constexpr uint32_t kDeepSleepPollMs    = 80;     // інтервал апаратного WFI-сну CPU (мс)
 
 // Чутливість пробудження через сильну тряску
-static constexpr float kWakeShakeThreshold    = 0.9f;  // поріг сили поштовху (менше = легше розбудити)
-static constexpr int   kWakeRequiredShakes    = 4;      // скільки різких поштовхів потрібно
-static constexpr uint64_t kWakeShakeWindowUs  = 600000; // вікно часу для серії поштовхів (0.6 с)
+static constexpr float kWakeShakeThreshold    = 2.0f;  // поріг сили поштовху (менше = легше розбудити)
+static constexpr int   kWakeRequiredShakes    = 6;      // скільки різких поштовхів потрібно
+static constexpr uint64_t kWakeShakeWindowUs  = 700000; // вікно часу для серії поштовхів (0.7 с)
 
 // Per-pixel-per-channel dither accumulators for kBrightness; persists
 // across frames regardless of which Face is currently active.
