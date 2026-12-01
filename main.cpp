@@ -32,18 +32,18 @@ extern "C" {
 #include <cmath>
 
 /*
- * RGB LED matrix coordinates description
- * =======================================
- * The program is set so that when the USB port is facing upward,
- * the upper left corner of the matrix is (0,0) and the lower right corner is (7,7)
+- RGB LED matrix coordinates description
+- =======================================
+- The program is set so that when the USB port is facing upward,
+- the upper left corner of the matrix is (0,0) and the lower right corner is (7,7)
  *
- * Faces
- * =====
- * Each visualization is a Face (see faces/base/Face.h); FaceSwitcher shows
- * one at a time out of the kFaceFactories list below, advancing to the next
- * on a double-tap of the board's face. The list holds factories rather than
- * Faces, so only the Face currently on screen exists (see FaceFactory in
- * faces/base/Face.h).
+- Faces
+- =====
+- Each visualization is a Face (see faces/base/Face.h); FaceSwitcher shows
+- one at a time out of the kFaceFactories list below, advancing to the next
+- on a double-tap of the board's face. The list holds factories rather than
+- Faces, so only the Face currently on screen exists (see FaceFactory in
+- faces/base/Face.h).
  */
 
 // Frame pacing: keep the physics/I2C loop well below the sensor+solver's
@@ -72,6 +72,11 @@ extern "C" {
 // average brightness and hue without the whole matrix visibly strobing.
 static constexpr float kBrightness = 0.3f;
 
+// Налаштування автовимкнення за часом (вимкнення LED і WFI-сон після заданого часу)
+static constexpr bool  kEnableAutoPowerOff      = true;   // true — увімкнути автовимкнення, false — вимкнути
+static constexpr float kAutoPowerOffMinutes     = 120.0f; // час до вимкнення у хвилинах (120.0f = 2 години)
+static constexpr bool  kAutoPowerOffResetOnMove = true;  // false — загальний час роботи; true — скидати таймер при русі
+
 // Налаштування енергозбереження (вимкнення LED і WFI-сон при перевертанні вниз)
 static constexpr float kFaceDownZSign         = 1.0f;  // знак осі Z світлодіодами вниз (-1.0f або +1.0f)
 static constexpr float kFaceDownZThreshold    = 0.85f;  // наскільки рівно лежить матрицею вниз
@@ -79,9 +84,9 @@ static constexpr float kFaceDownSleepDelaySec = 5.0f;   // затримка бе
 static constexpr uint32_t kDeepSleepPollMs    = 80;     // інтервал апаратного WFI-сну CPU (мс)
 
 // Чутливість пробудження через сильну тряску
-static constexpr float kWakeShakeThreshold    = 2.0f;  // поріг сили поштовху (менше = легше розбудити)
-static constexpr int   kWakeRequiredShakes    = 6;      // скільки різких поштовхів потрібно
-static constexpr uint64_t kWakeShakeWindowUs  = 700000; // вікно часу для серії поштовхів (0.7 с)
+static constexpr float kWakeShakeThreshold    = 0.9f;  // поріг сили поштовху (менше = легше розбудити)
+static constexpr int   kWakeRequiredShakes    = 4;      // скільки різких поштовхів потрібно
+static constexpr uint64_t kWakeShakeWindowUs  = 600000; // вікно часу для серії поштовхів (0.6 с)
 
 // Per-pixel-per-channel dither accumulators for kBrightness; persists
 // across frames regardless of which Face is currently active.
@@ -132,6 +137,8 @@ int main()
     static FaceSwitcher switcher(kFaceFactories);
 
     uint64_t lastUs = time_us_64();
+    uint64_t awakeStartUs = lastUs;
+    constexpr uint64_t kAutoPowerOffUs = static_cast<uint64_t>(kAutoPowerOffMinutes * 60.0f * 1000000.0f);
 
     // Стан глибокого сну та контролю нерухомості при перевертанні вниз
     bool isPowerSaveSleep = false;
@@ -178,6 +185,7 @@ int main()
                         faceDownStillSec = 0.0f;
                         hasPrevOrient = false;
                         shakeHits = 0;
+                        awakeStartUs = nowUs;
                         lastUs = nowUs;
                         continue;
                     }
@@ -233,28 +241,38 @@ int main()
         prevOrient[2] = sample.orientation[2];
         hasPrevOrient = true;
 
+        if constexpr (kAutoPowerOffResetOnMove) {
+            if (orientJerk > 0.08f) {
+                awakeStartUs = nowUs;
+            }
+        }
+
+        bool autoOffExpired = kEnableAutoPowerOff && ((nowUs - awakeStartUs) >= kAutoPowerOffUs);
         bool isFaceDown = (sample.orientation[2] * kFaceDownZSign) > kFaceDownZThreshold;
+
         if (isFaceDown && orientJerk < 0.05f) {
             faceDownStillSec += dtSeconds;
-            if (faceDownStillSec >= kFaceDownSleepDelaySec) {
-                WS2812_clear();
-                WS2812_show();
-                for (int x = 0; x < FACE_WIDTH; x++) {
-                    for (int y = 0; y < FACE_HEIGHT; y++) {
-                        ditherAcc[x][y][0] = ditherAcc[x][y][1] = ditherAcc[x][y][2] = 0.0f;
-                    }
-                }
-
-                isPowerSaveSleep = true;
-                sleepBaselineAccelMag = (accelMag > 0.0f) ? accelMag : 1.0f;
-                prevSleepAcc[0] = acc[0];
-                prevSleepAcc[1] = acc[1];
-                prevSleepAcc[2] = acc[2];
-                shakeHits = 0;
-                continue;
-            }
         } else {
             faceDownStillSec = 0.0f;
+        }
+
+        if (autoOffExpired || faceDownStillSec >= kFaceDownSleepDelaySec) {
+            WS2812_clear();
+            WS2812_show();
+            for (int x = 0; x < FACE_WIDTH; x++) {
+                for (int y = 0; y < FACE_HEIGHT; y++) {
+                    ditherAcc[x][y][0] = ditherAcc[x][y][1] = ditherAcc[x][y][2] = 0.0f;
+                }
+            }
+
+            isPowerSaveSleep = true;
+            faceDownStillSec = 0.0f;
+            sleepBaselineAccelMag = (accelMag > 0.0f) ? accelMag : 1.0f;
+            prevSleepAcc[0] = acc[0];
+            prevSleepAcc[1] = acc[1];
+            prevSleepAcc[2] = acc[2];
+            shakeHits = 0;
+            continue;
         }
 
         switcher.feedImu(sample);
