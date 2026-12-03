@@ -87,7 +87,6 @@ namespace {
     constexpr Color kCrabClaw{11.0f, 4.2f, 0.0f};      // клешні (трохи яскравіші)
     constexpr Color kCrabLeg{7.5f, 3.4f, 0.0f};        // лапки
     constexpr Color kCrabBlush{10.0f, 3.4f, 3.8f};     // рум'янець
-    constexpr Color kCrabLid{4.0f, 0.0f, 0.0f};        // закриті очі (кліпання, сон)
 
     constexpr Color kSparkCoral{10.0f, 3.6f, 0.0f};
     constexpr Color kSparkGold{10.0f, 7.2f, 0.0f};
@@ -471,8 +470,6 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
             setPixelRotated(frame, offsetX_ + 6, baseY + 2, kCrabBlush);
         }
     } else if (state_ == State::SnoozeYawn) {
-        setPixelRotated(frame, offsetX_ + 2, baseY + 1, kCrabLid);
-        setPixelRotated(frame, offsetX_ + 5, baseY + 1, kCrabLid);
         if (stateTimer_ > 0.65f) {
             setPixelRotated(frame, offsetX_ + 3, baseY + 2, kBlack);
             setPixelRotated(frame, offsetX_ + 4, baseY + 2, kBlack);
@@ -512,11 +509,11 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
             setPixelRotated(frame, offsetX_ + 2, baseY + 1, kBlack);
             setPixelRotated(frame, offsetX_ + 5, baseY + 1, kBlack);
         }
-    } else {
-        // Закриті очі: темна "повіка" замість суцільного тулуба, щоб кліпання
-        // і сон читались як закриті очі, а не як зникле обличчя.
-        setPixelRotated(frame, offsetX_ + 2, baseY + 1, kCrabLid);
-        setPixelRotated(frame, offsetX_ + 5, baseY + 1, kCrabLid);
+    } else if (state_ == State::Sleeping) {
+        // Сонні очі: опущені на ряд нижче, щоб сплячий краб не був
+        // суцільним помаранчевим блоком. Звичайне кліпання — як і раніше.
+        setPixelRotated(frame, offsetX_ + 2, baseY + 2, kBlack);
+        setPixelRotated(frame, offsetX_ + 5, baseY + 2, kBlack);
     }
 
     // 3. Клешні:
