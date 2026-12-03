@@ -54,6 +54,11 @@ namespace {
     constexpr bool  kEnableShakeFirework  = true;  // false — вимкнути салют
     constexpr float kCelebrateCooldownSec = 10.0f; // пауза між салютами (секунд)
 
+    // Будь-яке обертання швидше за цей поріг (градусів/с) рахується рухом і
+    // будить краба. Гіроскоп не залежить від частоти кадрів, на відміну від
+    // різниці орієнтації між двома сусідніми семплами.
+    constexpr float kWakeGyroDps = 45.0f;
+
     // =========================================================================
     // 3. ЯК НАЛАШТОВУВАТИ КОЛЬОРИ: Color{R, G, B}
     // =========================================================================
@@ -82,6 +87,7 @@ namespace {
     constexpr Color kCrabClaw{11.0f, 4.2f, 0.0f};      // клешні (трохи яскравіші)
     constexpr Color kCrabLeg{7.5f, 3.4f, 0.0f};        // лапки
     constexpr Color kCrabBlush{10.0f, 3.4f, 3.8f};     // рум'янець
+    constexpr Color kCrabLid{4.0f, 0.0f, 0.0f};        // закриті очі (кліпання, сон)
 
     constexpr Color kSparkCoral{10.0f, 3.6f, 0.0f};
     constexpr Color kSparkGold{10.0f, 7.2f, 0.0f};
@@ -134,6 +140,8 @@ void CrabFace::wakeUp(float nextAnimDelay) {
     if (state_ == State::Sleeping || state_ == State::SnoozeYawn) {
         enterState(State::Idle, nextAnimDelay);
         blinkRemaining_ = 0.14f;
+        doubleBlinkQueued_ = true;   // сонне подвійне кліпання після пробудження
+        rotateHopTimer_ = 0.3f;      // підскок від несподіванки
     }
 }
 
@@ -264,6 +272,13 @@ void CrabFace::feedImu(const ImuSample &sample) {
 
     updateRotation();
 
+    float gyroMag = std::sqrt(sample.gyro[0] * sample.gyro[0]
+                            + sample.gyro[1] * sample.gyro[1]
+                            + sample.gyro[2] * sample.gyro[2]);
+    if (gyroMag > kWakeGyroDps) {
+        wakeUp(randRange(7.5f, 13.0f));
+    }
+
     if (hasPrevOrient_) {
         float dx = gx_ - prevOrient_[0];
         float dy = gy_ - prevOrient_[1];
@@ -343,16 +358,22 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
     } else if (blinkRemaining_ > 0.0f) {
         blinkRemaining_ -= dt;
         if (blinkRemaining_ <= 0.0f && doubleBlinkQueued_) {
+            // Друге кліпання подвійного: після нього — звичайна пауза,
+            // без шансу запустити ще одне подвійне (раніше могло ланцюжитись).
             doubleBlinkQueued_ = false;
             blinkTimer_ = 0.14f;
+            secondBlinkPending_ = true;
         }
     } else {
         blinkTimer_ -= dt;
         if (blinkTimer_ <= 0.0f) {
             blinkRemaining_ = 0.14f;
-            if (!doubleBlinkQueued_ && ((nextRand() % 3) == 0)) {
+            if (secondBlinkPending_) {
+                secondBlinkPending_ = false;
+                blinkTimer_ = randRange(2.2f, 4.2f);
+            } else if ((nextRand() % 3) == 0) {
                 doubleBlinkQueued_ = true;
-                blinkTimer_ = 0.24f;
+                blinkTimer_ = randRange(2.2f, 4.2f);
             } else {
                 blinkTimer_ = randRange(2.2f, 4.2f);
             }
@@ -403,17 +424,13 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
             case State::RainyDay:     speed = 5.0f;  break;
             case State::HeartLove:    speed = 4.5f;  break;
             case State::SnoozeYawn:   speed = 3.0f;  break;
+            case State::Sleeping:     speed = 0.8f;  break;  // повільне сонне дихання
             default:                  speed = 2.0f;  break;
         }
         animPhase_ += dt * speed;
     }
 
-    FaceFrame frame{};
-    for (int i = 0; i < FACE_WIDTH; ++i) {
-        for (int j = 0; j < FACE_HEIGHT; ++j) {
-            frame.pixels[i][j] = kBlack;
-        }
-    }
+    FaceFrame frame{};  // value-init: усі пікселі вже чорні
 
     int step = static_cast<int>(animPhase_);
     bool stepAlt = (step % 2) == 1;
@@ -454,6 +471,8 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
             setPixelRotated(frame, offsetX_ + 6, baseY + 2, kCrabBlush);
         }
     } else if (state_ == State::SnoozeYawn) {
+        setPixelRotated(frame, offsetX_ + 2, baseY + 1, kCrabLid);
+        setPixelRotated(frame, offsetX_ + 5, baseY + 1, kCrabLid);
         if (stateTimer_ > 0.65f) {
             setPixelRotated(frame, offsetX_ + 3, baseY + 2, kBlack);
             setPixelRotated(frame, offsetX_ + 4, baseY + 2, kBlack);
@@ -493,6 +512,11 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
             setPixelRotated(frame, offsetX_ + 2, baseY + 1, kBlack);
             setPixelRotated(frame, offsetX_ + 5, baseY + 1, kBlack);
         }
+    } else {
+        // Закриті очі: темна "повіка" замість суцільного тулуба, щоб кліпання
+        // і сон читались як закриті очі, а не як зникле обличчя.
+        setPixelRotated(frame, offsetX_ + 2, baseY + 1, kCrabLid);
+        setPixelRotated(frame, offsetX_ + 5, baseY + 1, kCrabLid);
     }
 
     // 3. Клешні:
@@ -737,13 +761,24 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
             setPixelRotated(frame, 4, 1, kCodeGreen);
         }
     } else if (state_ == State::HeartLove) {
-        setPixelRotated(frame, 2, 0, kHeartPink);
-        setPixelRotated(frame, 5, 0, kHeartPink);
-        setPixelRotated(frame, 3, 1, kHeartPink);
-        setPixelRotated(frame, 4, 1, kHeartPink);
-        if (stepAlt) {
-            setPixelRotated(frame, 3, 0, kSparkCoral);
-            setPixelRotated(frame, 4, 0, kSparkCoral);
+        // Серцебиття: два швидкі удари (велике серце), потім пауза (мале).
+        bool beat = (step % 4) == 0 || (step % 4) == 2;
+        if (beat) {
+            // Велике серце 6x3 над головою
+            static constexpr int kBig[][2] = {
+                {1, 0}, {2, 0}, {5, 0}, {6, 0},
+                {1, 1}, {2, 1}, {3, 1}, {4, 1}, {5, 1}, {6, 1},
+                {2, 2}, {3, 2}, {4, 2}, {5, 2},
+            };
+            for (const auto &p : kBig) setPixelRotated(frame, p[0], p[1], kHeartPink);
+        } else {
+            // Мале серце 4x3
+            static constexpr int kSmall[][2] = {
+                {2, 0}, {5, 0},
+                {2, 1}, {3, 1}, {4, 1}, {5, 1},
+                {3, 2}, {4, 2},
+            };
+            for (const auto &p : kSmall) setPixelRotated(frame, p[0], p[1], kHeartPink);
         }
     } else if (state_ == State::FireBreath) {
         setPixelRotated(frame, 3, 1, kSparkCoral);
@@ -751,9 +786,30 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
         setPixelRotated(frame, stepAlt ? 2 : 3, 0, kSparkGold);
         setPixelRotated(frame, stepAlt ? 4 : 5, 0, kSparkGold);
     } else if (state_ == State::Celebrate) {
-        setPixelRotated(frame, stepAlt ? 1 : 2, 0, kSparkGold);
-        setPixelRotated(frame, stepAlt ? 6 : 5, 0, kSparkCyan);
-        setPixelRotated(frame, stepAlt ? 4 : 3, 1, kCodeGreen);
+        // Феєрверк: ракета злітає, вибухає кільцем і осипається іскрами.
+        // Кожен наступний салют — з іншого боку та іншого кольору.
+        static constexpr Color kBurst[4] = {kSparkGold, kSparkCyan, kHeartPink, kCodeGreen};
+        int shot = step / 6;
+        int t = step % 6;
+        bool mirror = (shot % 2) == 1;
+        const Color &bc = kBurst[shot % 4];
+        auto spark = [&](int x, int y, const Color &c) {
+            setPixelRotated(frame, mirror ? (FACE_WIDTH - 1 - x) : x, y, c);
+        };
+        if (t == 0) {
+            spark(2, 1, kSparkCoral);                    // старт ракети
+        } else if (t == 1) {
+            spark(2, 0, kCursorWhite);                   // ракета вгорі
+            spark(2, 1, kSparkCoral);                    // слід
+        } else if (t == 2) {
+            spark(2, 0, kCursorWhite);                   // спалах
+            spark(1, 0, bc); spark(3, 0, bc); spark(2, 1, bc);
+        } else if (t == 3) {
+            spark(1, 1, bc); spark(3, 1, bc);            // кільце розширюється
+            spark(0, 0, bc); spark(4, 0, bc);
+        } else if (t == 4) {
+            spark(1, 1, kSparkGold); spark(4, 1, bc);    // іскри осипаються
+        }
     } else if (state_ == State::Sleeping) {
         int zPhase = step % 3;
         if (zPhase == 0) {

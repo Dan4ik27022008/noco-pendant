@@ -68,6 +68,7 @@ private:
     float blinkTimer_ = 2.2f;
     float blinkRemaining_ = 0.0f;
     bool doubleBlinkQueued_ = false;
+    bool secondBlinkPending_ = false;
 
     float celebrateCooldown_ = 2.5f;
     float rotateHopTimer_ = 0.0f;
