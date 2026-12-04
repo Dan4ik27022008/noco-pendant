@@ -15,6 +15,23 @@ Faces included:
 - Flappy Bird like game (you flap the pendant to raise)
 - Classic Snake game (tilt to control)
 - Heart polygon collision physics sim
+- Hourglass: sand trickles through the neck along gravity; flip it to run it
+  back (the sand changes colour on every flip)
+- Lava lamp: metaball wax rising and sinking along gravity; shaking breaks
+  the blobs up
+- Fortune ball: shake it and let it settle for a yes / no / try-again sign
+- Dice D6 and coin toss: shake, then lay the pendant down to see the result
+- Mood ring: colour follows the RP2350's internal temperature sensor
+  (shake it to show the temperature in degrees)
+- Fireplace (tilt blows the flames), northern lights, kaleidoscope
+- Aquarium, slowly rotating yin-yang, skull
+- Winter: snowfall that piles up (shake it like a snow globe), Christmas
+  tree, snowman / snowflake / gift, New Year fireworks
+
+Faces with a picture turn it upright by themselves, whichever way the
+pendant hangs. Each face's settings (colours, speeds) are at the top of its
+`.cpp` file; the list of faces and their order is `kFaceFactories` in
+`main.cpp`.
 
 # Checkout and build
 

@@ -69,6 +69,25 @@ add_subdirectory(./faces/life)
 add_subdirectory(./faces/cat)
 add_subdirectory("./faces/claude crab")
 
+# Faces added later; each directory builds a library of the same name as
+# its entry in PENDANT_EXTRA_FACE_LIBS below.
+set(PENDANT_EXTRA_FACE_DIRS
+    hourglass lavalamp fortune dice coin moodring
+    fire aurora kaleidoscope
+    aquarium yinyang skull
+    snowfall xmastree winterart fireworks
+)
+set(PENDANT_EXTRA_FACE_LIBS
+    Hourglass LavaLamp Fortune Dice Coin MoodRing
+    Fire Aurora Kaleidoscope
+    Aquarium YinYang Skull
+    Snowfall ChristmasTree WinterArt Fireworks
+)
+foreach(dir ${PENDANT_EXTRA_FACE_DIRS})
+    add_subdirectory(./faces/${dir})
+    include_directories(./faces/${dir})
+endforeach()
+
 # Add header file directory
 include_directories(./lib/Config)
 include_directories(./lib/QMI8658)
@@ -96,6 +115,7 @@ target_link_libraries(main PRIVATE
     Life
     Cat
     Crab
+    ${PENDANT_EXTRA_FACE_LIBS}
     pico_stdlib
     pico_low_power
     hardware_pio

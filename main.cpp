@@ -33,6 +33,22 @@ extern "C" {
 #include "HeartFace.h"
 #include "CatFace.h"
 #include "LifeFace.h"
+#include "HourglassFace.h"
+#include "LavaLampFace.h"
+#include "FortuneBallFace.h"
+#include "DiceFace.h"
+#include "CoinFace.h"
+#include "MoodRingFace.h"
+#include "FireFace.h"
+#include "AuroraFace.h"
+#include "KaleidoscopeFace.h"
+#include "AquariumFace.h"
+#include "YinYangFace.h"
+#include "SkullFace.h"
+#include "SnowfallFace.h"
+#include "ChristmasTreeFace.h"
+#include "WinterArtFace.h"
+#include "FireworksFace.h"
 
 #include <array>
 #include <cmath>
@@ -302,6 +318,30 @@ static constexpr FaceFactory kFaceFactories[] = {
     // [] () -> Face * { return new FlappyFace{}; },
     [] () -> Face * { return new SnakeFace{}; },
     [] () -> Face * { return new HeartFace{}; },
+
+    // Сенсорні ефекти (IMU + датчик температури)
+    [] () -> Face * { return new HourglassFace{}; },     // пісочний годинник
+    [] () -> Face * { return new LavaLampFace{}; },      // лава-лампа
+    [] () -> Face * { return new FortuneBallFace{}; },   // куля передбачень: потрусити й покласти
+    [] () -> Face * { return new DiceFace{}; },          // кубик D6: потрусити й покласти
+    [] () -> Face * { return new CoinFace{}; },          // монетка: потрусити й покласти
+    [] () -> Face * { return new MoodRingFace{}; },      // кільце настрою (температура; струснути — градуси)
+
+    // Процедурні анімації
+    [] () -> Face * { return new FireFace{}; },          // камін (нахил — вітер)
+    [] () -> Face * { return new AuroraFace{}; },        // північне сяйво
+    [] () -> Face * { return new KaleidoscopeFace{}; },  // калейдоскоп (струснути — новий візерунок)
+
+    // Анімації та піксель-арт
+    [] () -> Face * { return new AquariumFace{}; },      // акваріум
+    [] () -> Face * { return new YinYangFace{}; },       // інь-янь
+    [] () -> Face * { return new SkullFace{}; },         // череп
+
+    // Зимові
+    [] () -> Face * { return new SnowfallFace{}; },      // снігопад (струснути — сніжна куля)
+    [] () -> Face * { return new ChristmasTreeFace{}; }, // ялинка
+    [] () -> Face * { return new WinterArtFace{}; },     // сніговик, сніжинка, подарунок
+    [] () -> Face * { return new FireworksFace{}; },     // новорічний салют
 };
 
 int main()
