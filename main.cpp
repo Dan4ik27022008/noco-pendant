@@ -16,6 +16,12 @@ extern "C" {
 
 #include "pico/stdlib.h"
 #include "pico/time.h"
+#include "pico/low_power.h"
+#include "pico/aon_timer.h"
+#include "hardware/clocks.h"
+#include "hardware/pll.h"
+#include "hardware/powman.h"
+#include "hardware/vreg.h"
 
 #include "Face.h"
 #include "FaceSwitcher.h"
@@ -46,11 +52,28 @@ extern "C" {
 - faces/base/Face.h).
  */
 
-// Frame pacing: keep the physics/I2C loop well below the sensor+solver's
-// natural speed so tilts feel smooth without hammering the I2C bus. Each
-// Face here is cheap (small grid, ~70 particles), so this is the main lever
-// for how fluid the animation looks; lower it further if there's headroom.
-#define LOOP_DELAY_MS 0.025
+// Frame pacing. Each frame reads the IMU, advances the active Face, dithers
+// and starts the LED DMA; the CPU then sleeps (WFE) until the next frame is
+// due instead of spinning. 400 Hz keeps what the old free-running loop gave
+// in practice (~250-450 frames/s depending on the Face): small enough
+// physics steps for FluidFace to keep its look (it visibly loses volume
+// while sloshing above ~6 ms per step), a sampling rate fast enough for
+// DoubleTapDetector's single-sample spikes, and a dither rate high enough
+// that dim pixels don't flicker. If a frame's work takes longer than this
+// (FluidFace at a low clock), the loop simply runs back to back.
+// The LED frame itself takes 2.22 ms (64 px * 30 us + latch), so this is
+// also about the shortest period the matrix can be refreshed at.
+static constexpr uint64_t kFramePeriodUs = 2500;
+
+// Core voltage. The SDK leaves it at the 1.10 V needed for 150 MHz; the
+// 96 MHz clock set in CMakeLists.txt is comfortably within what 1.00 V
+// supports, and dynamic power scales with V^2 (~17% less). If the pendant
+// ever crashes or glitches, go back to VREG_VOLTAGE_1_10 first.
+static constexpr vreg_voltage kCoreVoltage = VREG_VOLTAGE_1_00;
+
+// Prints frames/s and how much of the time the CPU was busy to USB serial
+// every few seconds (needs PENDANT_USB_STDIO). Useful when tuning the clock.
+static constexpr bool kPrintLoopStats = false;
 
 // The time delta handed to Faces each frame is clamped to this range so a
 // slow frame (e.g. while debugging) can't destabilize a solver or make
@@ -81,7 +104,17 @@ static constexpr bool  kAutoPowerOffResetOnMove = true;    // false — зага
 static constexpr float kFaceDownZSign         = 1.0f;      // знак осі Z світлодіодами вниз (-1.0f або +1.0f)
 static constexpr float kFaceDownZThreshold    = 0.85f;     // наскільки рівно лежить матрицею вниз
 static constexpr float kFaceDownSleepDelaySec = 4.0f;      // затримка без рухів до вимкнення (секунд)
-static constexpr uint32_t kDeepSleepPollMs    = 80;        // інтервал апаратного WFI-сну CPU (мс)
+static constexpr uint32_t kDeepSleepPollMs    = 80;        // інтервал опитування датчика під час перевірки тряски (мс)
+
+// Глибокий сон: CPU повністю зупиняється (dormant) і прокидається від
+// датчика руху (Wake-on-Motion на лінії INT1 -> GPIO8). Після руху протягом
+// kShakeCheckWindowMs опитується акселерометр, як і раніше, і якщо тряски
+// не було — знову засинає. false — старий режим: опитування кожні kDeepSleepPollMs.
+static constexpr bool     kUseWakeOnMotion        = true;
+static constexpr uint8_t  kWakeOnMotionThresholdMg = 200;  // поріг руху для пробудження CPU (мг, 1..255)
+static constexpr uint32_t kShakeCheckWindowMs     = 1500;  // скільки чекати на тряску після руху (мс)
+static constexpr uint32_t kDormantCheckMs         = 500;   // резервне пробудження для перевірки датчика (мс)
+static constexpr float    kDormantMoveMg          = 300.0f; // резерв: така зміна прискорення між перевірками = рух (мг)
 
 // Чутливість пробудження через сильну тряску
 static constexpr float kWakeShakeThreshold    = 9.0f;      // поріг сили поштовху (менше = легше розбудити)
@@ -96,6 +129,154 @@ static inline float clampf(float x, float lo, float hi) {
     if (x < lo) return lo;
     if (x > hi) return hi;
     return x;
+}
+
+// Stops clocks nothing here uses. runtime_init_clocks() turns them all back
+// on (also when it restores the clocks after dormant sleep), so this is
+// called again after every wake.
+static void stopUnusedClocks() {
+    clock_stop(clk_adc);
+#if HAS_HSTX
+    clock_stop(clk_hstx);
+#endif
+#if !LIB_PICO_STDIO_USB
+    // With the system clock on PLL_SYS and clk_peri derived from it, the USB
+    // PLL only feeds USB and the ADC, so it can go too.
+    clock_stop(clk_usb);
+    pll_deinit(pll_usb);
+#endif
+}
+
+// Shake-to-wake detection, unchanged from the original sleep loop: samples
+// the accelerometer every kDeepSleepPollMs and counts sudden jumps. The
+// accelerometer runs in the same 8g / 1 kHz mode as when awake (gyro off),
+// so kWakeShakeThreshold behaves exactly as tuned. Between samples the CPU
+// sleeps with its clocks gated. Returns true once the wake gesture is seen,
+// false if windowMs (0 = forever) passes without a single strong shake.
+static bool watchForShakeGesture(float prevAcc[3], float baselineMag, uint32_t windowMs) {
+    int shakeHits = 0;
+    uint64_t firstShakeUs = 0;
+    uint64_t deadlineUs = time_us_64() + (uint64_t)windowMs * 1000;
+
+    while (windowMs == 0 || time_us_64() < deadlineUs) {
+        if (low_power_sleep_for_ms(kDeepSleepPollMs, nullptr, false) != 0) {
+            sleep_ms(kDeepSleepPollMs);
+        }
+
+        float acc[3];
+        QMI8658_read_acc_mg(acc);
+
+        float accelMag = sqrtf(acc[0] * acc[0] + acc[1] * acc[1] + acc[2] * acc[2]);
+        float magDelta = fabsf(accelMag - baselineMag) / baselineMag;
+        float dx = (acc[0] - prevAcc[0]) / baselineMag;
+        float dy = (acc[1] - prevAcc[1]) / baselineMag;
+        float dz = (acc[2] - prevAcc[2]) / baselineMag;
+        float vecJerk = sqrtf(dx * dx + dy * dy + dz * dz);
+
+        float shakeStrength = (magDelta > vecJerk * 0.7f) ? magDelta : (vecJerk * 0.7f);
+        uint64_t nowUs = time_us_64();
+
+        if (shakeStrength > kWakeShakeThreshold) {
+            if (shakeHits == 0 || (nowUs - firstShakeUs) > kWakeShakeWindowUs) {
+                shakeHits = 1;
+                firstShakeUs = nowUs;
+            } else {
+                shakeHits++;
+            }
+            if (shakeHits >= kWakeRequiredShakes) {
+                return true;
+            }
+            // Still shaking: keep listening.
+            deadlineUs = nowUs + (uint64_t)windowMs * 1000;
+        } else if (shakeHits > 0 && (nowUs - firstShakeUs) > kWakeShakeWindowUs) {
+            shakeHits = 0;
+        }
+
+        prevAcc[0] = acc[0];
+        prevAcc[1] = acc[1];
+        prevAcc[2] = acc[2];
+    }
+    return false;
+}
+
+// Puts the whole chip into dormant mode (all oscillators stopped, ~uA-mA
+// instead of ~10 mA) until the IMU reports motion. The IMU's Wake-on-Motion
+// toggles INT1 (GPIO8), which wakes the chip at once; as a fallback, in case
+// that line isn't wired or the sensor variant doesn't drive it, the chip
+// also wakes every kDormantCheckMs, checks the WoM status bit and whether
+// the acceleration changed, and goes straight back to dormant if not.
+static void waitForMotionDormant() {
+    float ref[3];
+    QMI8658_read_acc_mg(ref);
+
+    for (;;) {
+        // WoM *toggles* INT1 on each event, so wait for the opposite of the
+        // current level. If it toggles in between, this wakes immediately.
+        bool level = gpio_get(DOF_INT1);
+        uint32_t wakeEvent = level ? GPIO_IRQ_LEVEL_LOW : GPIO_IRQ_LEVEL_HIGH;
+        gpio_set_dormant_irq_enabled(DOF_INT1, wakeEvent, true);
+
+        if (low_power_dormant_for_ms(kDormantCheckMs, DORMANT_CLOCK_SOURCE_LPOSC, nullptr) != 0) {
+            // Couldn't go dormant: still wait, just less deeply.
+            gpio_set_dormant_irq_enabled(DOF_INT1, wakeEvent, false);
+            sleep_ms(kDormantCheckMs);
+        }
+
+        // Whichever source woke us, disarm both: the timer alarm is left armed
+        // when the GPIO wins.
+        gpio_set_dormant_irq_enabled(DOF_INT1, wakeEvent, false);
+        aon_timer_disable_alarm();
+        powman_disable_alarm_wakeup();
+        stopUnusedClocks();
+
+        bool motion = gpio_get(DOF_INT1) != level;
+        motion = QMI8658_wake_on_motion_event() || motion;
+
+        float acc[3];
+        QMI8658_read_acc_mg(acc);
+        float dx = acc[0] - ref[0], dy = acc[1] - ref[1], dz = acc[2] - ref[2];
+        if (sqrtf(dx * dx + dy * dy + dz * dz) > kDormantMoveMg) {
+            motion = true;
+        }
+        ref[0] = acc[0];
+        ref[1] = acc[1];
+        ref[2] = acc[2];
+
+        if (motion) {
+            return;
+        }
+    }
+}
+
+// The whole power-save state: LEDs off, gyro off, CPU dormant until moved,
+// then awake just long enough to look for the shake gesture. Returns when
+// the pendant should wake up. lastAcc is the last awake reading (mg).
+static void powerSaveSleep(float baselineMag, const float lastAcc[3]) {
+    WS2812_clear();
+    WS2812_show();
+    WS2812_wait_idle(); // the frame must be fully out before clocks stop
+
+    float prevAcc[3] = {lastAcc[0], lastAcc[1], lastAcc[2]};
+
+    if constexpr (!kUseWakeOnMotion) {
+        QMI8658_set_active_mode(false);
+        watchForShakeGesture(prevAcc, baselineMag, 0);
+        return;
+    }
+
+    for (;;) {
+        QMI8658_enter_wake_on_motion(kWakeOnMotionThresholdMg, 2);
+        waitForMotionDormant();
+        QMI8658_exit_wake_on_motion();
+
+        QMI8658_set_active_mode(false);
+        sleep_ms(5); // let the accelerometer produce its first samples
+        QMI8658_read_acc_mg(prevAcc);
+
+        if (watchForShakeGesture(prevAcc, baselineMag, kShakeCheckWindowMs)) {
+            return;
+        }
+    }
 }
 
 // Every Face in the double-tap cycle, in the order it's cycled through; the
@@ -125,91 +306,72 @@ static constexpr FaceFactory kFaceFactories[] = {
 
 int main()
 {
+    vreg_set_voltage(kCoreVoltage);
+    stopUnusedClocks();
+
     if (DEV_Module_Init() != 0) {
         return -1;
     }
+#if LIB_PICO_STDIO_USB
+    // Give the host a moment to enumerate USB so the init messages show up.
+    sleep_ms(1000);
+#endif
 
     QMI8658_init();
     WS2812_init();
+
+    // INT1 from the IMU, used only to wake from dormant sleep. Bus keeper
+    // instead of a pull: no static current whichever level the line rests
+    // at, and it doesn't float if the line turns out not to be connected.
+    gpio_init(DOF_INT1);
+    gpio_set_dir(DOF_INT1, GPIO_IN);
+    gpio_set_pulls(DOF_INT1, true, true);
 
     // Constructing this also creates the first Face in kFaceFactories, and
     // nothing else; the rest are created only as they're switched to.
     static FaceSwitcher switcher(kFaceFactories);
 
+    // QMI8658_init() starts with accel + gyro on; drop the gyro unless the
+    // Face on screen reads it.
+    bool gyroOn = switcher.usesGyro();
+    QMI8658_set_active_mode(gyroOn);
+
     uint64_t lastUs = time_us_64();
+    uint64_t nextFrameUs = lastUs;
     uint64_t awakeStartUs = lastUs;
     constexpr uint64_t kAutoPowerOffUs = static_cast<uint64_t>(kAutoPowerOffMinutes * 60.0f * 1000000.0f);
 
-    // Стан глибокого сну та контролю нерухомості при перевертанні вниз
-    bool isPowerSaveSleep = false;
+    // Контроль нерухомості при перевертанні вниз
     float faceDownStillSec = 0.0f;
     bool hasPrevOrient = false;
     float prevOrient[3] = {0.0f, 0.0f, 0.0f};
 
-    float sleepBaselineAccelMag = 1.0f;
-    float prevSleepAcc[3] = {0.0f, 0.0f, 0.0f};
-    int shakeHits = 0;
-    uint64_t firstShakeUs = 0;
+    // kPrintLoopStats
+    uint64_t statsStartUs = lastUs;
+    uint64_t statsBusyUs = 0;
+    uint32_t statsFrames = 0;
 
     while (1)
     {
-        if (isPowerSaveSleep) {
-            // Переводимо ядро RP2350 у WFI-сон на 80 мс для збереження заряду
-            sleep_ms(kDeepSleepPollMs);
-
-            float acc[3], gyro[3];
-            unsigned int timCount;
-            QMI8658_read_xyz(acc, gyro, &timCount);
-
-            float accelMag = sqrtf(acc[0] * acc[0] + acc[1] * acc[1] + acc[2] * acc[2]);
-            if (sleepBaselineAccelMag > 0.0f) {
-                float magDelta = fabsf(accelMag - sleepBaselineAccelMag) / sleepBaselineAccelMag;
-                float dx = (acc[0] - prevSleepAcc[0]) / sleepBaselineAccelMag;
-                float dy = (acc[1] - prevSleepAcc[1]) / sleepBaselineAccelMag;
-                float dz = (acc[2] - prevSleepAcc[2]) / sleepBaselineAccelMag;
-                float vecJerk = sqrtf(dx * dx + dy * dy + dz * dz);
-
-                float shakeStrength = (magDelta > vecJerk * 0.7f) ? magDelta : (vecJerk * 0.7f);
-                uint64_t nowUs = time_us_64();
-
-                if (shakeStrength > kWakeShakeThreshold) {
-                    if (shakeHits == 0 || (nowUs - firstShakeUs) > kWakeShakeWindowUs) {
-                        shakeHits = 1;
-                        firstShakeUs = nowUs;
-                    } else {
-                        shakeHits++;
-                    }
-
-                    if (shakeHits >= kWakeRequiredShakes) {
-                        isPowerSaveSleep = false;
-                        faceDownStillSec = 0.0f;
-                        hasPrevOrient = false;
-                        shakeHits = 0;
-                        awakeStartUs = nowUs;
-                        lastUs = nowUs;
-                        continue;
-                    }
-                } else if (shakeHits > 0 && (nowUs - firstShakeUs) > kWakeShakeWindowUs) {
-                    shakeHits = 0;
-                }
-            }
-
-            prevSleepAcc[0] = acc[0];
-            prevSleepAcc[1] = acc[1];
-            prevSleepAcc[2] = acc[2];
-            continue;
-        }
-
-        DEV_Delay_ms(LOOP_DELAY_MS);
+        sleep_until(from_us_since_boot(nextFrameUs));
 
         uint64_t nowUs = time_us_64();
+        nextFrameUs += kFramePeriodUs;
+        if (nextFrameUs < nowUs) {
+            nextFrameUs = nowUs; // running late: don't try to catch up in a burst
+        }
+
         float dtSeconds = clampf((float)(nowUs - lastUs) / 1000000.0f, MIN_DT_S, MAX_DT_S);
         uint32_t dtUs = (uint32_t)(dtSeconds * 1000000.0f);
         lastUs = nowUs;
 
         float acc[3], gyro[3];
-        unsigned int timCount;
-        QMI8658_read_xyz(acc, gyro, &timCount);
+        if (gyroOn) {
+            QMI8658_read_xyz(acc, gyro, nullptr);
+        } else {
+            QMI8658_read_acc_mg(acc);
+            gyro[0] = gyro[1] = gyro[2] = 0.0f;
+        }
 
         ImuSample sample;
         sample.accel[0] = acc[0];
@@ -228,7 +390,7 @@ int main()
             sample.orientation[0] = sample.orientation[1] = sample.orientation[2] = 0.0f;
         }
 
-        // Перевірка положення "світлодіодами вниз" без рухів (5 секунд)
+        // Перевірка положення "світлодіодами вниз" без рухів
         float orientJerk = 0.0f;
         if (hasPrevOrient) {
             float dx = sample.orientation[0] - prevOrient[0];
@@ -257,26 +419,37 @@ int main()
         }
 
         if (autoOffExpired || faceDownStillSec >= kFaceDownSleepDelaySec) {
-            WS2812_clear();
-            WS2812_show();
             for (int x = 0; x < FACE_WIDTH; x++) {
                 for (int y = 0; y < FACE_HEIGHT; y++) {
                     ditherAcc[x][y][0] = ditherAcc[x][y][1] = ditherAcc[x][y][2] = 0.0f;
                 }
             }
 
-            isPowerSaveSleep = true;
+            powerSaveSleep((accelMag > 0.0f) ? accelMag : 1.0f, acc);
+
+            // Awake again.
+            gyroOn = switcher.usesGyro();
+            QMI8658_set_active_mode(gyroOn);
             faceDownStillSec = 0.0f;
-            sleepBaselineAccelMag = (accelMag > 0.0f) ? accelMag : 1.0f;
-            prevSleepAcc[0] = acc[0];
-            prevSleepAcc[1] = acc[1];
-            prevSleepAcc[2] = acc[2];
-            shakeHits = 0;
+            hasPrevOrient = false;
+            nowUs = time_us_64();
+            awakeStartUs = nowUs;
+            lastUs = nowUs;
+            nextFrameUs = nowUs;
+            statsStartUs = nowUs;
+            statsBusyUs = 0;
+            statsFrames = 0;
             continue;
         }
 
         switcher.feedImu(sample);
         FaceFrame frame = switcher.getFrame(dtUs);
+
+        // A double-tap may have switched to a Face with different needs.
+        if (switcher.usesGyro() != gyroOn) {
+            gyroOn = switcher.usesGyro();
+            QMI8658_set_gyro_enabled(gyroOn);
+        }
 
         WS2812_clear();
         for (int x = 0; x < FACE_WIDTH; x++)
@@ -304,6 +477,21 @@ int main()
             }
         }
         WS2812_show();
+
+        if constexpr (kPrintLoopStats) {
+            uint64_t endUs = time_us_64();
+            statsBusyUs += endUs - nowUs;
+            statsFrames++;
+            if (endUs - statsStartUs >= 5000000) {
+                float spanS = (endUs - statsStartUs) / 1000000.0f;
+                printf("loop: %.0f frames/s, CPU busy %.0f%%, gyro %s\n",
+                       statsFrames / spanS, 100.0f * statsBusyUs / (endUs - statsStartUs),
+                       gyroOn ? "on" : "off");
+                statsStartUs = endUs;
+                statsBusyUs = 0;
+                statsFrames = 0;
+            }
+        }
     }
 
     DEV_Module_Exit();

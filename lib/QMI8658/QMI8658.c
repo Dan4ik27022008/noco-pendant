@@ -33,14 +33,11 @@ static unsigned char QMI8658_slave_addr = QMI8658_SLAVE_ADDR_L;
 
 unsigned char QMI8658_write_reg(unsigned char reg, unsigned char value)
 {
-	unsigned char ret = 0;
-	unsigned int retry = 0;
-
-	while ((!ret) && (retry++ < 5))
-	{
-		DEV_I2C_Write_Byte(QMI8658_slave_addr, reg, value);
-	}
-	return ret;
+	// The vendor version looped on a "ret" that was never set, so every
+	// register was written 5 times -- harmless for plain config registers,
+	// but it would issue CTRL9 host commands 5 times in a row.
+	DEV_I2C_Write_Byte(QMI8658_slave_addr, reg, value);
+	return 1;
 }
 
 unsigned char QMI8658_write_regs(unsigned char reg, unsigned char *value, unsigned char len)
@@ -460,53 +457,132 @@ void QMI8658_read_ae(float quat[4], float velocity[3])
 	velocity[2] = (float)(raw_v_xyz[2] * 1.0f) / ae_v_lsb_div;
 }
 
-void QMI8658_doCtrl9Command(enum QMI8658_Ctrl9Command cmd)
+// CTRL1 bit that drives the INT1 pin (otherwise it's high-Z). The init
+// value 0x60 (address auto-increment, little endian) leaves it off.
+#define QMI8658_CTRL1_DEFAULT 0x60
+#define QMI8658_CTRL1_INT1_EN 0x08
+#define QMI8658_STATUSINT_CMD_DONE 0x80
+
+// Runs one CTRL9 host command. The chip signals completion in STATUSINT bit 7
+// (QMI8658A) or STATUS1 bit 0 (QMI8658C); either is accepted, then the
+// command is acknowledged by writing NOP (CTRL_CMD_ACK) back to CTRL9.
+// Unlike the vendor version this has a timeout and prints nothing, so a
+// silent sensor can't hang the firmware. Returns 1 on success, 0 on timeout.
+static int QMI8658_ctrl9(enum QMI8658_Ctrl9Command cmd)
 {
-	uint8_t val;
+	unsigned char st_int = 0, st1 = 0;
+	int done = 0;
 
 	QMI8658_write_reg(QMI8658Register_Ctrl9, cmd);
-	DEV_KEY_Config(DOF_INT1);
-	
-	while (1)
+	for (int i = 0; i < 100 && !done; i++)
 	{
-		val = QMI8658_readStatus1();
-		printf("3 :%d \r\n",val);
-		printf("1 :%d \r\n",DEV_Digital_Read(DOF_INT1));
-		if (val & 0x04)
-			break;
-		DEV_Delay_ms(10);
+		DEV_Delay_ms(1);
+		QMI8658_read_reg(QMI8658Register_StatusInt, &st_int, 1);
+		QMI8658_read_reg(QMI8658Register_Status1, &st1, 1);
+		done = (st_int & QMI8658_STATUSINT_CMD_DONE) || (st1 & QMI8658_STATUS1_CMD_DONE);
 	}
+
+	QMI8658_write_reg(QMI8658Register_Ctrl9, QMI8658_Ctrl9_Cmd_NOP);
+	for (int i = 0; i < 20; i++)
+	{
+		QMI8658_read_reg(QMI8658Register_StatusInt, &st_int, 1);
+		if (!(st_int & QMI8658_STATUSINT_CMD_DONE))
+			break;
+		DEV_Delay_ms(1);
+	}
+	return done;
 }
+
+void QMI8658_doCtrl9Command(enum QMI8658_Ctrl9Command cmd)
+{
+	QMI8658_ctrl9(cmd);
+}
+
+int QMI8658_enter_wake_on_motion(unsigned char threshold_mg, unsigned char blanking_samples)
+{
+	// Datasheet sequence: sensors off -> accel config -> threshold and INT
+	// select into CAL1 -> CTRL9 WoM command -> accel on. The accel runs in its
+	// low-power mode (tens of uA) and the gyro stays off; the INT1 pin then
+	// toggles on every motion event and STATUS1 bit 2 latches it.
+	QMI8658_enableSensors(QMI8658_CTRL7_DISABLE_ALL);
+	QMI8658_config_acc(QMI8658AccRange_8g, QMI8658AccOdr_LowPower_21Hz, QMI8658Lpf_Disable, QMI8658St_Disable);
+
+	QMI8658_write_reg(QMI8658Register_Cal1_L, threshold_mg);
+	QMI8658_write_reg(QMI8658Register_Cal1_H, (unsigned char)QMI8658_Int1 | (unsigned char)QMI8658State_low | (blanking_samples & 0x3F));
+	int ok = QMI8658_ctrl9(QMI8658_Ctrl9_Cmd_WoM_Setting);
+
+	QMI8658_write_reg(QMI8658Register_Ctrl1, QMI8658_CTRL1_DEFAULT | QMI8658_CTRL1_INT1_EN);
+	QMI8658_readStatus1(); // clear any stale event
+	QMI8658_enableSensors(QMI8658_CTRL7_ACC_ENABLE);
+	return ok;
+}
+
+void QMI8658_exit_wake_on_motion(void)
+{
+	// A zero threshold disables WoM; it takes effect via the same command.
+	QMI8658_enableSensors(QMI8658_CTRL7_DISABLE_ALL);
+	QMI8658_write_reg(QMI8658Register_Cal1_L, 0);
+	QMI8658_write_reg(QMI8658Register_Cal1_H, 0);
+	QMI8658_ctrl9(QMI8658_Ctrl9_Cmd_WoM_Setting);
+	QMI8658_write_reg(QMI8658Register_Ctrl1, QMI8658_CTRL1_DEFAULT);
+	QMI8658_readStatus1();
+}
+
+int QMI8658_wake_on_motion_event(void)
+{
+	return (QMI8658_readStatus1() & QMI8658_STATUS1_WAKEUP_EVENT) != 0;
+}
+
+void QMI8658_set_active_mode(int gyro_enabled)
+{
+	// The awake configuration from QMI8658_init(), with the gyro (the
+	// sensor's most power-hungry block) only when something reads it.
+	QMI8658_enableSensors(QMI8658_CTRL7_DISABLE_ALL);
+	QMI8658_config_acc(QMI8658_config.accRange, QMI8658_config.accOdr, QMI8658Lpf_Enable, QMI8658St_Disable);
+	if (gyro_enabled)
+	{
+		QMI8658_config_gyro(QMI8658_config.gyrRange, QMI8658_config.gyrOdr, QMI8658Lpf_Enable, QMI8658St_Disable);
+	}
+	QMI8658_enableSensors(gyro_enabled ? QMI8658_CONFIG_ACCGYR_ENABLE : QMI8658_CONFIG_ACC_ENABLE);
+}
+
+void QMI8658_set_gyro_enabled(int gyro_enabled)
+{
+	// Only CTRL3/CTRL7 are touched, so the running accelerometer isn't
+	// restarted (a glitch there could look like a tap to the double-tap
+	// detector).
+	if (gyro_enabled)
+	{
+		QMI8658_config_gyro(QMI8658_config.gyrRange, QMI8658_config.gyrOdr, QMI8658Lpf_Enable, QMI8658St_Disable);
+	}
+	QMI8658_enableSensors(gyro_enabled ? QMI8658_CONFIG_ACCGYR_ENABLE : QMI8658_CONFIG_ACC_ENABLE);
+}
+
+void QMI8658_read_acc_mg(float acc[3])
+{
+	// Same units and axis mapping as QMI8658_read_xyz(), without the gyro
+	// bytes (half the I2C transfer).
+	unsigned char buf_reg[6];
+	short raw[3];
+
+	QMI8658_read_reg(QMI8658Register_Ax_L, buf_reg, 6);
+	raw[0] = (short)((unsigned short)(buf_reg[1] << 8) | (buf_reg[0]));
+	raw[1] = (short)((unsigned short)(buf_reg[3] << 8) | (buf_reg[2]));
+	raw[2] = (short)((unsigned short)(buf_reg[5] << 8) | (buf_reg[4]));
+
+	acc[AXIS_X] = (float)(raw[AXIS_X] * 1000.0f) / acc_lsb_div;
+	acc[AXIS_Y] = (float)(raw[AXIS_Y] * 1000.0f) / acc_lsb_div;
+	acc[AXIS_Z] = (float)(raw[AXIS_Z] * 1000.0f) / acc_lsb_div;
+}
+
 void QMI8658_enableWakeOnMotion(void)
 {
-	unsigned char womCmd[3];
-	enum QMI8658_Interrupt interrupt = QMI8658_Int1;
-	enum QMI8658_InterruptState initialState = QMI8658State_low;
-	enum QMI8658_WakeOnMotionThreshold threshold = QMI8658WomThreshold_low;
-	unsigned char blankingTime = 0x00;
-	const unsigned char blankingTimeMask = 0x3F;
-
-	QMI8658_enableSensors(QMI8658_CTRL7_DISABLE_ALL);
-	QMI8658_config_acc(QMI8658AccRange_2g, QMI8658AccOdr_LowPower_21Hz, QMI8658Lpf_Disable, QMI8658St_Disable);
-
-	womCmd[0] = QMI8658Register_Cal1_L; // WoM Threshold: absolute value in mg (with 1mg/LSB resolution)
-	womCmd[1] = threshold;
-	womCmd[2] = (unsigned char)interrupt | (unsigned char)initialState | (blankingTime & blankingTimeMask);
-	QMI8658_write_reg(QMI8658Register_Cal1_L, womCmd[1]);
-	QMI8658_write_reg(QMI8658Register_Cal1_H, womCmd[2]);
-
-	
-
-	QMI8658_doCtrl9Command(QMI8658_Ctrl9_Cmd_WoM_Setting);
-	QMI8658_enableSensors(QMI8658_CTRL7_ACC_ENABLE);
-
+	QMI8658_enter_wake_on_motion(QMI8658WomThreshold_low, 0);
 }
 
 void QMI8658_disableWakeOnMotion(void)
 {
-	QMI8658_enableSensors(QMI8658_CTRL7_DISABLE_ALL);
-	QMI8658_write_reg(QMI8658Register_Cal1_L, 0);
-	// QMI8658_doCtrl9Command(QMI8658_Ctrl9_Cmd_WoM_Setting);
+	QMI8658_exit_wake_on_motion();
 }
 
 void QMI8658_enableSensors(unsigned char enableFlags)
@@ -575,7 +651,7 @@ unsigned char QMI8658_init(void)
 	if (QMI8658_chip_id == 0x05)
 	{
 		QMI8658_printf("QMI8658_init slave=0x%x  \r\nQMI8658Register_WhoAmI=0x%x 0x%x\n", QMI8658_slave_addr, QMI8658_chip_id, QMI8658_revision_id);
-		QMI8658_write_reg(QMI8658Register_Ctrl1, 0x60);
+		QMI8658_write_reg(QMI8658Register_Ctrl1, QMI8658_CTRL1_DEFAULT);
 		QMI8658_config.inputSelection = QMI8658_CONFIG_ACCGYR_ENABLE; // QMI8658_CONFIG_ACCGYR_ENABLE;
 		QMI8658_config.accRange = QMI8658AccRange_8g;
 		QMI8658_config.accOdr = QMI8658AccOdr_1000Hz;

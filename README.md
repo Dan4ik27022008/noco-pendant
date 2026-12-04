@@ -55,6 +55,33 @@ When you applied any changes to the source, you can use a one-line command to re
 make -j12 && stty -F /dev/ttyACM0 1200 && sleep 5 && cp main.uf2 /media/$USER/RP2350/
 ```
 
+# Power saving
+
+The firmware is tuned to stretch the small battery:
+
+- Runs at 96 MHz / 1.00 V instead of the SDK's 150 MHz / 1.10 V (see
+  `PENDANT_SYS_CLK_HZ` in `CMakeLists.txt` and `kCoreVoltage` in `main.cpp`).
+- The main loop is paced at 400 frames/s and sleeps between frames; the LED
+  matrix is fed by DMA instead of the CPU waiting on it.
+- The gyroscope is only powered while a face that uses it (crab, flappy) is
+  on screen.
+- In sleep (face down, or the auto power-off timer) the chip goes fully
+  dormant and is woken by the IMU's wake-on-motion interrupt, then checks for
+  the shake gesture. Set `kUseWakeOnMotion = false` in `main.cpp` to go back
+  to plain polling.
+- USB serial is optional. It's on by default so `printf` and the
+  `stty -F /dev/ttyACM0 1200` reflash shortcut keep working; for the "Air"
+  build (no USB port) or to save a little more, configure with:
+
+```
+cmake -DPENDANT_USB_STDIO=OFF ..
+```
+
+  Without it, enter boot mode with the BOOT button.
+
+Note that the 64 WS2812 LEDs draw some current even when dark, and only a
+hardware switch on their supply can stop that.
+
 # Case and wiring
 
 Models to 3D print a case: https://www.printables.com/model/1814784-pendant-case-for-waveshare-rp2350-matrix-module

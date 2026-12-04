@@ -11,6 +11,36 @@ project(main C CXX ASM)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Power options
+# -------------
+# USB serial: keeps printf output and the "stty -F /dev/ttyACM0 1200"
+# reset-to-BOOTSEL shortcut from the README working, at the cost of the USB
+# controller and its clock running all the time. Turn it OFF for the "Air"
+# build (no USB port) or once you no longer need it:
+#   cmake -DPENDANT_USB_STDIO=OFF ..
+# (Without it, enter BOOTSEL mode by holding BOOT while resetting.)
+option(PENDANT_USB_STDIO "Enable USB serial stdio (printf + 1200-baud reset)" ON)
+
+# System clock. The SDK default is 150 MHz; nothing here needs that much: the
+# heaviest Face (fluid) needs roughly 60-70 M cycles/s at the main loop's
+# frame rate, so 96 MHz leaves headroom while cutting dynamic power by about
+# a third. Set through the SDK's own clock defines (rather than a later
+# set_sys_clock_khz() call) so that runtime_init_clocks() -- which the SDK
+# also runs to restore the clocks after waking from dormant sleep -- brings
+# back exactly this configuration. The PIO divider (WS2812, 96 MHz / 8 MHz =
+# 12) and the I2C divider are computed from these clocks at init.
+# 12 MHz XOSC * 64 = 768 MHz VCO / 4 / 2 = 96 MHz.
+set(PENDANT_SYS_CLK_HZ 96000000 CACHE STRING "System clock in Hz (must match the PLL settings below)")
+set(PENDANT_PLL_SYS_VCO_FREQ_HZ 768000000 CACHE STRING "PLL_SYS VCO frequency in Hz")
+set(PENDANT_PLL_SYS_POSTDIV1 4 CACHE STRING "PLL_SYS post divider 1")
+set(PENDANT_PLL_SYS_POSTDIV2 2 CACHE STRING "PLL_SYS post divider 2")
+add_compile_definitions(
+    SYS_CLK_HZ=${PENDANT_SYS_CLK_HZ}
+    PLL_SYS_VCO_FREQ_HZ=${PENDANT_PLL_SYS_VCO_FREQ_HZ}
+    PLL_SYS_POSTDIV1=${PENDANT_PLL_SYS_POSTDIV1}
+    PLL_SYS_POSTDIV2=${PENDANT_PLL_SYS_POSTDIV2}
+)
+
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
@@ -67,13 +97,20 @@ target_link_libraries(main PRIVATE
     Cat
     Crab
     pico_stdlib
+    pico_low_power
     hardware_pio
     hardware_gpio
+    hardware_dma
+    hardware_vreg
 )
 
-# enable usb output, disable uart output
-pico_enable_stdio_usb(main 1)
-pico_enable_stdio_uart(main 1)
+# Nothing is wired to the UART pins, so UART stdio only costs power.
+if (PENDANT_USB_STDIO)
+    pico_enable_stdio_usb(main 1)
+else()
+    pico_enable_stdio_usb(main 0)
+endif()
+pico_enable_stdio_uart(main 0)
 
 pico_add_extra_outputs(main)
 

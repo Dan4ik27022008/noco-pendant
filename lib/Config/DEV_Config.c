@@ -142,8 +142,8 @@ Info:
 ******************************************************************************/
 UBYTE DEV_Module_Init(void)
 {
-    stdio_init_all();   
-    sleep_ms(1000);
+    stdio_init_all();
+    // (main.cpp waits for USB enumeration, only when USB stdio is enabled.)
 
     //GPIO
     DEV_GPIO_Init();
@@ -174,6 +174,7 @@ Info:
 ******************************************************************************/
 void DEV_Module_Exit(void)
 {
-    dma_channel_abort(dma_tx);
+    // (dma_tx is never claimed; aborting "channel 0" would hit whichever
+    // channel the WS2812 driver claimed.)
     i2c_deinit(I2C_PORT);
 }

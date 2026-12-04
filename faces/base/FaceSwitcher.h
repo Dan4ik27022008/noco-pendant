@@ -70,6 +70,8 @@ public:
         return active_->getFrame(dtUs);
     }
 
+    bool usesGyro() const override { return active_->usesGyro(); }
+
 private:
     // Destroys whichever Face is live and creates the one at `index` in its
     // place -- in that order, so only one Face is ever allocated at a time

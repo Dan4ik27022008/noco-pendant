@@ -64,6 +64,12 @@ public:
     // a millisecond integer would round away most of a sub-millisecond frame
     // time -- and returns the frame to display.
     virtual FaceFrame getFrame(uint32_t dtUs) = 0;
+
+    // Whether this Face reads ImuSample::gyro. The gyro is the IMU's most
+    // power-hungry part, so main.cpp keeps it switched off -- and passes
+    // zeros in gyro[] -- while a Face that doesn't need it is on screen.
+    // Override to return true in any Face that uses gyro[].
+    virtual bool usesGyro() const { return false; }
 };
 
 // Creates one Face, handing ownership to the caller. Lets a Face be named

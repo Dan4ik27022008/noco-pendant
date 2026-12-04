@@ -48,6 +48,7 @@ public:
     CrabFace();
 
     void feedImu(const ImuSample &sample) override;
+    bool usesGyro() const override { return true; } // gyro wakes the crab
     FaceFrame getFrame(uint32_t dtUs) override;
 
 private:

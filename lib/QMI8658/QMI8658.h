@@ -487,4 +487,18 @@ extern float QMI8658_readTemp(void);
 extern void QMI8658_enableWakeOnMotion(void);
 extern void QMI8658_disableWakeOnMotion(void);
 
+// Power management helpers.
+// Awake mode: accel (+ gyro if gyro_enabled) at the QMI8658_init() settings.
+extern void QMI8658_set_active_mode(int gyro_enabled);
+// Turns just the gyro on/off, leaving the accelerometer running.
+extern void QMI8658_set_gyro_enabled(int gyro_enabled);
+// Accel-only read in mg, same axes as QMI8658_read_xyz().
+extern void QMI8658_read_acc_mg(float acc[3]);
+// Low-power accel + Wake-on-Motion on INT1 (pin toggles per event).
+// Returns 0 if the sensor didn't acknowledge the command.
+extern int QMI8658_enter_wake_on_motion(unsigned char threshold_mg, unsigned char blanking_samples);
+extern void QMI8658_exit_wake_on_motion(void);
+// Reads (and so clears) STATUS1; nonzero if a WoM event happened since.
+extern int QMI8658_wake_on_motion_event(void);
+
 #endif
