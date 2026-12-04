@@ -73,20 +73,20 @@ extern "C" {
 static constexpr float kBrightness = 0.3f;
 
 // Налаштування автовимкнення за часом (вимкнення LED і WFI-сон після заданого часу)
-static constexpr bool  kEnableAutoPowerOff      = true;   // true — увімкнути автовимкнення, false — вимкнути
-static constexpr float kAutoPowerOffMinutes     = 120.0f; // час до вимкнення у хвилинах (120.0f = 2 години)
-static constexpr bool  kAutoPowerOffResetOnMove = true;  // false — загальний час роботи; true — скидати таймер при русі
+static constexpr bool  kEnableAutoPowerOff      = true;    // true — увімкнути автовимкнення, false — вимкнути
+static constexpr float kAutoPowerOffMinutes     = 60.0f;  // час до вимкнення у хвилинах (60.0f = 1 годинa)
+static constexpr bool  kAutoPowerOffResetOnMove = true;    // false — загальний час роботи; true — скидати таймер при русі
 
 // Налаштування енергозбереження (вимкнення LED і WFI-сон при перевертанні вниз)
-static constexpr float kFaceDownZSign         = 1.0f;  // знак осі Z світлодіодами вниз (-1.0f або +1.0f)
-static constexpr float kFaceDownZThreshold    = 0.85f;  // наскільки рівно лежить матрицею вниз
-static constexpr float kFaceDownSleepDelaySec = 5.0f;   // затримка без рухів до вимкнення (секунд)
-static constexpr uint32_t kDeepSleepPollMs    = 80;     // інтервал апаратного WFI-сну CPU (мс)
+static constexpr float kFaceDownZSign         = 1.0f;      // знак осі Z світлодіодами вниз (-1.0f або +1.0f)
+static constexpr float kFaceDownZThreshold    = 0.85f;     // наскільки рівно лежить матрицею вниз
+static constexpr float kFaceDownSleepDelaySec = 4.0f;      // затримка без рухів до вимкнення (секунд)
+static constexpr uint32_t kDeepSleepPollMs    = 80;        // інтервал апаратного WFI-сну CPU (мс)
 
 // Чутливість пробудження через сильну тряску
-static constexpr float kWakeShakeThreshold    = 0.9f;  // поріг сили поштовху (менше = легше розбудити)
-static constexpr int   kWakeRequiredShakes    = 4;      // скільки різких поштовхів потрібно
-static constexpr uint64_t kWakeShakeWindowUs  = 600000; // вікно часу для серії поштовхів (0.6 с)
+static constexpr float kWakeShakeThreshold    = 9.0f;      // поріг сили поштовху (менше = легше розбудити)
+static constexpr int   kWakeRequiredShakes    = 2;         // скільки різких поштовхів потрібно
+static constexpr uint64_t kWakeShakeWindowUs  = 500000;    // вікно часу для серії поштовхів (0.5 с)
 
 // Per-pixel-per-channel dither accumulators for kBrightness; persists
 // across frames regardless of which Face is currently active.
@@ -107,9 +107,9 @@ static inline float clampf(float x, float lo, float hi) {
 static constexpr FaceFactory kFaceFactories[] = {
     [] () -> Face * { return new CrabFace{}; },
 
-    [] () -> Face * { return new FluidFace{Color{0.0f, 0.9f, 0.2f}}; },  // green
-    [] () -> Face * { return new FluidFace{Color{0.6f, 0.2f, 0.0f}}; },  // yellow
-    [] () -> Face * { return new FluidFace{Color{0.0f, 0.4f, 0.4f}}; },  // cyan
+    [] () -> Face * { return new FluidFace{Color{0.0f, 1.0f, 0.0f}}; },  // green
+    // [] () -> Face * { return new FluidFace{Color{0.6f, 0.2f, 0.0f}}; },  // yellow
+    // [] () -> Face * { return new FluidFace{Color{0.0f, 0.4f, 0.4f}}; },  // cyan
     // [] () -> Face * { return new FluidFace{Color{1.0f, 0.0f, 0.0f}}; },  // red
     // [] () -> Face * { return new FluidFace{Color{0.4f, 0.0f, 0.4f}}; },  // magenta
     // [] () -> Face * { return new FluidFace{Color{0.3f, 0.3f, 0.2f}}; },  // white

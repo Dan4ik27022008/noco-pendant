@@ -85,7 +85,7 @@ private:
     }
 
     static constexpr float kBaselineTauS = 0.0008f;           // how fast the baseline follows slow motion (bigger = slower to follow, more resistant to being fooled by a tap)
-    static constexpr float kDeviationThresholdMg = 2400.0f; // spike size above baseline that counts as a tap candidate
+    static constexpr float kDeviationThresholdMg = 2200.0f; // spike size above baseline that counts as a tap candidate
     static constexpr float kReleaseDeviationMg = 150.0f;    // must settle back this close to baseline before the next tap can fire
     static constexpr uint64_t kDoubleTapWindowUs = 400ull * 1000;
     static constexpr uint64_t kDebounceUs = 110ull * 1000;
