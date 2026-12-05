@@ -12,40 +12,42 @@
 #include <cstdint>
 
 // Detects the classic phone-style "double tap" gesture from one raw
-// accelerometer axis (in mg). A tap is a fast, brief spike *on top of
-// whatever the board is currently doing* -- not just an absolute level,
-// since slow handling/tilting also moves the reading around. A
-// slowly-adapting baseline tracks the "current normal" for that axis
-// (gravity's current component on it, plus any slow motion); only a sudden
-// jump away from that baseline, lasting a moment and then dropping back,
-// counts as a tap. Two such taps close together count as a double-tap.
+// accelerometer axis (in mg). A tap is a fast, brief spike: the reading
+// jumps by a lot within a couple of milliseconds. Shaking or tilting the
+// pendant can move the reading just as far, but smoothly, over tens of
+// milliseconds -- so what's measured here is how much the reading changed
+// over the last ~2-3 ms. Two such jumps close together are a double-tap.
+//
+// Feed it *every* sample of the IMU's 1 kHz stream (QMI8658_stream_*), not
+// one sample per frame: a tap spike is only a millisecond or two long, and
+// reading once per 2.5-3 ms frame used to miss it a lot of the time -- most
+// of all on CPU-heavy Faces, whose frames are longer. (The thresholds below
+// were tuned when this compared consecutive frames, i.e. a change over about
+// 2.5 ms; comparing against the samples 2 and 3 ms back keeps that meaning.)
 class DoubleTapDetector {
 public:
-    // Feed the latest reading (mg) and the seconds elapsed + absolute
-    // microsecond timestamp for this sample; returns true exactly once when
-    // a double-tap completes.
-    bool update(float value, float dtSeconds, uint64_t nowUs) {
-        if (!haveBaseline_) {
-            baseline_ = value;
-            haveBaseline_ = true;
+    // Feed the next 1 kHz reading (mg) and its microsecond timestamp; returns
+    // true exactly once when a double-tap completes.
+    bool update(float value, uint64_t nowUs) {
+        history_[0] = history_[1];
+        history_[1] = history_[2];
+        history_[2] = history_[3];
+        history_[3] = value;
+        if (filled_ < 4) {
+            filled_++;
+            return false;
         }
 
-        float deviation = value - baseline_;
+        // Change over the last 2 and 3 ms; the bigger one counts. A knock
+        // can spike either way depending on which way it jolts the sensor.
+        float d2 = value - history_[1];
+        float d3 = value - history_[0];
+        float deviation = fabsf(d2) > fabsf(d3) ? d2 : d3;
 
-        // Only let the baseline follow the signal while it's not in the
-        // middle of a spike, so a tap doesn't drag its own reference point
-        // up with it.
-        if (fabsf(deviation) < kDeviationThresholdMg) {
-            float alpha = clampf(dtSeconds / kBaselineTauS, 0.0f, 1.0f);
-            baseline_ += alpha * (value - baseline_);
-        }
-
-        // A knock can spike either positive or negative depending on which
-        // way it jolts the sensor, so trigger on the deviation's magnitude.
         bool tapEvent = false;
         if (armed_ && fabsf(deviation) > kDeviationThresholdMg) {
             tapEvent = true;
-            armed_ = false; // require settling back near baseline before the next tap can fire
+            armed_ = false; // require settling down before the next tap can fire
         } else if (!armed_ && fabsf(deviation) < kReleaseDeviationMg) {
             armed_ = true;
         }
@@ -77,21 +79,22 @@ public:
         return false;
     }
 
-private:
-    static float clampf(float x, float lo, float hi) {
-        if (x < lo) return lo;
-        if (x > hi) return hi;
-        return x;
+    // Forget everything, e.g. after a gap in the sample stream (sleep), so
+    // the jump across the gap isn't mistaken for a tap.
+    void reset() {
+        filled_ = 0;
+        armed_ = true;
+        haveFirstTap_ = false;
     }
 
-    static constexpr float kBaselineTauS = 0.0008f;           // how fast the baseline follows slow motion (bigger = slower to follow, more resistant to being fooled by a tap)
-    static constexpr float kDeviationThresholdMg = 2200.0f; // spike size above baseline that counts as a tap candidate
-    static constexpr float kReleaseDeviationMg = 150.0f;    // must settle back this close to baseline before the next tap can fire
+private:
+    static constexpr float kDeviationThresholdMg = 2200.0f; // jump within ~2-3 ms that counts as a tap
+    static constexpr float kReleaseDeviationMg = 150.0f;    // must settle back this calm before the next tap can fire
     static constexpr uint64_t kDoubleTapWindowUs = 400ull * 1000;
     static constexpr uint64_t kDebounceUs = 110ull * 1000;
 
-    bool haveBaseline_ = false;
-    float baseline_ = 0.0f;
+    float history_[4] = {0, 0, 0, 0};
+    int filled_ = 0;
     bool armed_ = true;
     bool haveFirstTap_ = false;
     uint64_t firstTapUs_ = 0;

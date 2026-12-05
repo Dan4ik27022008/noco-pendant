@@ -376,7 +376,16 @@ int main()
     bool gyroOn = switcher.usesGyro();
     QMI8658_set_active_mode(gyroOn);
 
+    // Latest IMU reading, kept between frames. Seeded with one direct read,
+    // then fed by the 1 kHz background stream (see QMI8658_stream_* and
+    // DoubleTapDetector for why every sample matters).
+    float acc[3], gyro[3];
+    QMI8658_read_xyz(acc, gyro, nullptr);
+    if (!gyroOn) gyro[0] = gyro[1] = gyro[2] = 0.0f;
+    QMI8658_stream_start(gyroOn);
+
     uint64_t lastUs = time_us_64();
+    uint64_t lastStreamUs = lastUs;
     uint64_t nextFrameUs = lastUs;
     uint64_t awakeStartUs = lastUs;
     constexpr uint64_t kAutoPowerOffUs = static_cast<uint64_t>(kAutoPowerOffMinutes * 60.0f * 1000000.0f);
@@ -405,12 +414,26 @@ int main()
         uint32_t dtUs = (uint32_t)(dtSeconds * 1000000.0f);
         lastUs = nowUs;
 
-        float acc[3], gyro[3];
-        if (gyroOn) {
+        // Everything the sensor measured since the last frame: every sample
+        // goes to the double-tap detector, the newest one to the Face.
+        QMI8658_StreamSample streamed;
+        uint32_t now32 = time_us_32();
+        while (QMI8658_stream_pop(&streamed)) {
+            QMI8658_stream_convert(&streamed, acc, gyro);
+            // Sample times are 32-bit (they wrap every ~71 min); widen them.
+            uint64_t sampleUs = nowUs - (uint32_t)(now32 - streamed.t_us);
+            switcher.feedTapSample(acc[2], sampleUs);
+            lastStreamUs = nowUs;
+        }
+        // Safety net: if the stream has stalled (bus errors, or it couldn't
+        // start), read directly so the Faces never freeze, and restart it.
+        if (nowUs - lastStreamUs > 50000) {
+            QMI8658_stream_stop();
             QMI8658_read_xyz(acc, gyro, nullptr);
-        } else {
-            QMI8658_read_acc_mg(acc);
-            gyro[0] = gyro[1] = gyro[2] = 0.0f;
+            if (!gyroOn) gyro[0] = gyro[1] = gyro[2] = 0.0f;
+            switcher.feedTapSample(acc[2], nowUs);
+            QMI8658_stream_start(gyroOn);
+            lastStreamUs = nowUs;
         }
 
         ImuSample sample;
@@ -465,14 +488,18 @@ int main()
                 }
             }
 
+            QMI8658_stream_stop(); // the sleep code talks to the sensor itself
             powerSaveSleep((accelMag > 0.0f) ? accelMag : 1.0f, acc);
 
             // Awake again.
             gyroOn = switcher.usesGyro();
             QMI8658_set_active_mode(gyroOn);
+            QMI8658_stream_start(gyroOn);
+            switcher.resetTaps();
             faceDownStillSec = 0.0f;
             hasPrevOrient = false;
             nowUs = time_us_64();
+            lastStreamUs = nowUs;
             awakeStartUs = nowUs;
             lastUs = nowUs;
             nextFrameUs = nowUs;
@@ -488,7 +515,10 @@ int main()
         // A double-tap may have switched to a Face with different needs.
         if (switcher.usesGyro() != gyroOn) {
             gyroOn = switcher.usesGyro();
+            QMI8658_stream_stop();
             QMI8658_set_gyro_enabled(gyroOn);
+            QMI8658_stream_start(gyroOn);
+            if (!gyroOn) gyro[0] = gyro[1] = gyro[2] = 0.0f;
         }
 
         WS2812_clear();
@@ -524,9 +554,9 @@ int main()
             statsFrames++;
             if (endUs - statsStartUs >= 5000000) {
                 float spanS = (endUs - statsStartUs) / 1000000.0f;
-                printf("loop: %.0f frames/s, CPU busy %.0f%%, gyro %s\n",
+                printf("loop: %.0f frames/s, CPU busy %.0f%%, gyro %s, IMU read errors %u\n",
                        statsFrames / spanS, 100.0f * statsBusyUs / (endUs - statsStartUs),
-                       gyroOn ? "on" : "off");
+                       gyroOn ? "on" : "off", QMI8658_stream_errors());
                 statsStartUs = endUs;
                 statsBusyUs = 0;
                 statsFrames = 0;

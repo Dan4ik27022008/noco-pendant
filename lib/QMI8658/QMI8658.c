@@ -2,6 +2,10 @@
 // #include "stdafx.h"
 #include "QMI8658.h"
 
+#include "hardware/i2c.h"
+#include "hardware/sync.h"
+#include "pico/time.h"
+
 #define QMI8658_SLAVE_ADDR_L 0x6a
 #define QMI8658_SLAVE_ADDR_H 0x6b
 #define QMI8658_printf printf
@@ -573,6 +577,186 @@ void QMI8658_read_acc_mg(float acc[3])
 	acc[AXIS_X] = (float)(raw[AXIS_X] * 1000.0f) / acc_lsb_div;
 	acc[AXIS_Y] = (float)(raw[AXIS_Y] * 1000.0f) / acc_lsb_div;
 	acc[AXIS_Z] = (float)(raw[AXIS_Z] * 1000.0f) / acc_lsb_div;
+}
+
+// ---------------------------------------------------------------------------
+// Background 1 kHz sampling ("stream")
+// ---------------------------------------------------------------------------
+// The sensor produces a new sample every 1 ms, but the main loop only reads
+// once per frame (2.5 ms or more), so short events -- a tap is a spike of a
+// millisecond or two -- often fall between two reads. Here a 1 kHz timer
+// keeps one register read in flight at all times, without the CPU waiting on
+// the bus: the RP2350's I2C block has 16-entry TX/RX FIFOs, so the whole
+// read (register address + 6 or 12 read commands, with RESTART and STOP
+// flags) is queued in one go and the hardware runs it on its own (0.2 ms for
+// accel, 0.35 ms with gyro, at 400 kHz). The next timer tick collects the
+// bytes from the RX FIFO and queues the next read; the CPU spends a few
+// microseconds per tick.
+//
+// While streaming, nothing else may use the I2C bus: stop the stream around
+// any other QMI8658_* call that talks to the sensor.
+
+#define QMI8658_STREAM_RING 32        /* samples; ~30 ms */
+#define QMI8658_STREAM_PERIOD_US 900  /* poll interval */
+
+static i2c_hw_t *s_hw;
+static repeating_timer_t s_timer;
+static volatile int s_running = 0;
+static volatile int s_inflight = 0;
+static int s_len = 6;           /* bytes per read: 6 = accel, 12 = accel + gyro */
+static QMI8658_StreamSample s_ring[QMI8658_STREAM_RING];
+static volatile uint32_t s_head = 0, s_tail = 0;
+static volatile unsigned int s_errors = 0;
+
+static void stream_drain_rx(void)
+{
+	while (s_hw->rxflr)
+		(void)s_hw->data_cmd;
+}
+
+static void stream_issue(void)
+{
+	s_hw->data_cmd = QMI8658Register_Ax_L; /* write the start register, no STOP */
+	for (int i = 0; i < s_len; i++)
+	{
+		uint32_t cmd = I2C_IC_DATA_CMD_CMD_BITS; /* read one byte */
+		if (i == 0)
+			cmd |= I2C_IC_DATA_CMD_RESTART_BITS;
+		if (i == s_len - 1)
+			cmd |= I2C_IC_DATA_CMD_STOP_BITS;
+		s_hw->data_cmd = cmd;
+	}
+	s_inflight = 1;
+}
+
+/* 1: sample stored, 0: still on the bus, -1: transfer aborted (e.g. NACK). */
+static int stream_collect(void)
+{
+	if (s_hw->raw_intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS)
+	{
+		(void)s_hw->clr_tx_abrt;
+		stream_drain_rx();
+		s_errors++;
+		return -1;
+	}
+	if (s_hw->rxflr < (uint32_t)s_len)
+		return 0;
+
+	unsigned char b[12];
+	for (int i = 0; i < s_len; i++)
+		b[i] = (unsigned char)s_hw->data_cmd;
+
+	uint32_t head = s_head;
+	QMI8658_StreamSample *out = &s_ring[head % QMI8658_STREAM_RING];
+	for (int i = 0; i < 6; i++)
+		out->raw[i] = (i < s_len / 2) ? (short)((unsigned short)(b[2 * i + 1] << 8) | b[2 * i]) : 0;
+	out->has_gyro = (s_len == 12);
+	out->t_us = time_us_32();
+	__dmb();
+	s_head = head + 1;
+	if (s_head - s_tail > QMI8658_STREAM_RING)
+		s_tail = s_head - QMI8658_STREAM_RING; /* consumer fell behind: drop oldest */
+	return 1;
+}
+
+static bool stream_tick(repeating_timer_t *rt)
+{
+	(void)rt;
+	if (s_inflight)
+	{
+		if (stream_collect() == 0)
+			return true; /* bus still busy -- shouldn't happen at 1 kHz */
+		s_inflight = 0;
+	}
+	stream_issue();
+	return true;
+}
+
+int QMI8658_stream_start(int with_gyro)
+{
+	if (s_running)
+		return 1;
+	s_hw = i2c_get_hw(I2C_PORT);
+	s_len = with_gyro ? 12 : 6;
+	s_inflight = 0;
+	s_tail = s_head;
+
+	/* Same target-address setup the SDK's blocking calls do. */
+	s_hw->enable = 0;
+	s_hw->tar = QMI8658_slave_addr;
+	s_hw->enable = 1;
+	if (s_hw->raw_intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS)
+		(void)s_hw->clr_tx_abrt;
+	stream_drain_rx();
+
+	/* A little faster than the sensor's 1 kHz: the two clocks drift apart,
+	 * and polling at exactly 1 kHz would now and then skip a sample (which
+	 * could be the one with the tap in it). This way one is occasionally
+	 * read twice instead, which is harmless. */
+	s_running = add_repeating_timer_us(-QMI8658_STREAM_PERIOD_US, stream_tick, NULL, &s_timer) ? 1 : 0;
+	return s_running;
+}
+
+void QMI8658_stream_stop(void)
+{
+	if (!s_running)
+		return;
+	cancel_repeating_timer(&s_timer);
+	/* Let a read that's still on the bus finish before anyone else uses it. */
+	absolute_time_t until = make_timeout_time_us(3000);
+	while (s_inflight && !time_reached(until))
+	{
+		if (stream_collect() != 0)
+			break;
+	}
+	s_inflight = 0;
+	stream_drain_rx();
+	s_running = 0;
+}
+
+int QMI8658_stream_running(void)
+{
+	return s_running;
+}
+
+int QMI8658_stream_pop(QMI8658_StreamSample *out)
+{
+	uint32_t tail = s_tail;
+	if (tail == s_head)
+		return 0;
+	__dmb();
+	*out = s_ring[tail % QMI8658_STREAM_RING];
+	/* If the producer lapped us while copying, the slot may be torn; skip. */
+	if (s_head - tail > QMI8658_STREAM_RING)
+	{
+		s_tail = s_head - QMI8658_STREAM_RING + 1;
+		return 0;
+	}
+	s_tail = tail + 1;
+	return 1;
+}
+
+unsigned int QMI8658_stream_errors(void)
+{
+	return s_errors;
+}
+
+void QMI8658_stream_convert(const QMI8658_StreamSample *s, float acc[3], float gyro[3])
+{
+	/* Same units and axis mapping as QMI8658_read_xyz(). */
+	acc[AXIS_X] = (float)(s->raw[AXIS_X] * 1000.0f) / acc_lsb_div;
+	acc[AXIS_Y] = (float)(s->raw[AXIS_Y] * 1000.0f) / acc_lsb_div;
+	acc[AXIS_Z] = (float)(s->raw[AXIS_Z] * 1000.0f) / acc_lsb_div;
+	if (s->has_gyro)
+	{
+		gyro[1] = (float)(s->raw[3] * 1.0f) / gyro_lsb_div;
+		gyro[0] = (float)(s->raw[4] * 1.0f) / gyro_lsb_div;
+		gyro[2] = (float)(s->raw[5] * 1.0f) / gyro_lsb_div;
+	}
+	else
+	{
+		gyro[0] = gyro[1] = gyro[2] = 0.0f;
+	}
 }
 
 void QMI8658_enableWakeOnMotion(void)

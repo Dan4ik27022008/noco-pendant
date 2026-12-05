@@ -53,22 +53,26 @@ public:
     }
 
     FaceFrame getFrame(uint32_t dtUs) override {
-        nowUs_ += dtUs;
-
-        if (haveSample_) {
-            float dtSeconds = dtUs / 1000000.0f;
-            // Only the Z axis (the board's face normal) counts as a tap
-            // here, so a knock on the face switches faces but sideways
-            // handling doesn't.
-            if (tapDetector_.update(lastSample_.accel[2], dtSeconds, nowUs_)) {
-                activate((activeIndex_ + 1) % factories_.size());
-                // The newly active face hasn't seen the latest sample yet.
-                active_->feedImu(lastSample_);
-            }
+        if (switchPending_) {
+            switchPending_ = false;
+            activate((activeIndex_ + 1) % factories_.size());
+            // The newly active face hasn't seen the latest sample yet.
+            if (haveSample_) active_->feedImu(lastSample_);
         }
-
         return active_->getFrame(dtUs);
     }
+
+    // Feed every sample of the IMU's 1 kHz stream here (main.cpp does), not
+    // just one per frame -- see DoubleTapDetector for why. Only the Z axis
+    // (the board's face normal) counts, so a knock on the face switches
+    // Faces but sideways handling doesn't. The switch itself happens at the
+    // next getFrame().
+    void feedTapSample(float accelZMg, uint64_t timeUs) {
+        if (tapDetector_.update(accelZMg, timeUs)) switchPending_ = true;
+    }
+
+    // After a gap in the sample stream (sleep), start tap detection afresh.
+    void resetTaps() { tapDetector_.reset(); }
 
     bool usesGyro() const override { return active_->usesGyro(); }
 
@@ -89,9 +93,9 @@ private:
     std::size_t activeIndex_ = 0;
 
     DoubleTapDetector tapDetector_;
+    bool switchPending_ = false;
     ImuSample lastSample_{};
     bool haveSample_ = false;
-    uint64_t nowUs_ = 0;
 };
 
 #endif // FACESWITCHER_H

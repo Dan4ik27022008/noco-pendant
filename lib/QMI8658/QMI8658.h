@@ -501,4 +501,23 @@ extern void QMI8658_exit_wake_on_motion(void);
 // Reads (and so clears) STATUS1; nonzero if a WoM event happened since.
 extern int QMI8658_wake_on_motion_event(void);
 
+// Background 1 kHz sampling, so nothing the sensor measures is missed
+// between frames (see QMI8658.c). While it runs, no other QMI8658_* call
+// may touch the sensor: stop it first, start it again afterwards.
+typedef struct
+{
+	short raw[6];          // accel x/y/z, then gyro (if has_gyro), raw counts
+	int has_gyro;
+	unsigned int t_us;     // when the sample was collected (time_us_32)
+} QMI8658_StreamSample;
+
+extern int QMI8658_stream_start(int with_gyro);
+extern void QMI8658_stream_stop(void);
+extern int QMI8658_stream_running(void);
+// Takes the oldest unread sample; 0 when there's none.
+extern int QMI8658_stream_pop(QMI8658_StreamSample *out);
+// Converts to mg / dps with the same axes as QMI8658_read_xyz().
+extern void QMI8658_stream_convert(const QMI8658_StreamSample *s, float acc[3], float gyro[3]);
+extern unsigned int QMI8658_stream_errors(void);
+
 #endif
