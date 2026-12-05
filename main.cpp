@@ -118,6 +118,15 @@ static constexpr bool  kAutoPowerOffResetOnMove = true;    // false — зага
 
 // Налаштування енергозбереження (вимкнення LED і WFI-сон при перевертанні вниз)
 static constexpr float kFaceDownZSign         = 1.0f;      // знак осі Z світлодіодами вниз (-1.0f або +1.0f)
+
+// Подвійне постукування: рахувати лише постукування по екрану, а удари по
+// задній кришці (брелок б'ється об груди під час ходьби) ігнорувати.
+// Напрямок визначається з kFaceDownZSign. Якщо постукування по екрану
+// перестали спрацьовувати — поставте false і повідомте.
+static constexpr bool  kFrontTapsOnly         = true;
+// Друкувати в USB-консоль кожен удар: його силу зі знаком і чи зарахований
+// він ("+2650 mg counted"). Допомагає перевірити напрямок і поріг.
+static constexpr bool  kPrintTaps             = false;
 static constexpr float kFaceDownZThreshold    = 0.85f;     // наскільки рівно лежить матрицею вниз
 static constexpr float kFaceDownSleepDelaySec = 4.0f;      // затримка без рухів до вимкнення (секунд)
 static constexpr uint32_t kDeepSleepPollMs    = 80;        // інтервал опитування датчика під час перевірки тряски (мс)
@@ -376,6 +385,11 @@ int main()
     bool gyroOn = switcher.usesGyro();
     QMI8658_set_active_mode(gyroOn);
 
+    // With the LEDs facing down Z reads +1 g (for kFaceDownZSign = +1), so
+    // +Z points out of the back: a tap on the screen shoves the board along
+    // +Z and its first spike is positive.
+    switcher.setTapSign(kFrontTapsOnly ? (kFaceDownZSign > 0.0f ? 1 : -1) : 0);
+
     // Latest IMU reading, kept between frames. Seeded with one direct read,
     // then fed by the 1 kHz background stream (see QMI8658_stream_* and
     // DoubleTapDetector for why every sample matters).
@@ -511,6 +525,14 @@ int main()
 
         switcher.feedImu(sample);
         FaceFrame frame = switcher.getFrame(dtUs);
+
+        if constexpr (kPrintTaps) {
+            float knockMg;
+            bool counted;
+            if (switcher.takeKnock(knockMg, counted)) {
+                printf("knock %+.0f mg %s\n", knockMg, counted ? "counted" : "ignored (other side)");
+            }
+        }
 
         // A double-tap may have switched to a Face with different needs.
         if (switcher.usesGyro() != gyroOn) {

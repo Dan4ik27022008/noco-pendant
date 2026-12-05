@@ -74,6 +74,10 @@ public:
     // After a gap in the sample stream (sleep), start tap detection afresh.
     void resetTaps() { tapDetector_.reset(); }
 
+    // See DoubleTapDetector::setRequiredSign / takeKnock.
+    void setTapSign(int sign) { tapDetector_.setRequiredSign(sign); }
+    bool takeKnock(float &mg, bool &counted) { return tapDetector_.takeKnock(mg, counted); }
+
     bool usesGyro() const override { return active_->usesGyro(); }
 
 private:
