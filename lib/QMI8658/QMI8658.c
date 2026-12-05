@@ -59,7 +59,6 @@ unsigned char QMI8658_write_regs(unsigned char reg, unsigned char *value, unsign
 unsigned char QMI8658_read_reg(unsigned char reg, unsigned char *buf, unsigned short len)
 {
 	unsigned char ret = 0;
-	unsigned int retry = 0;
 	DEV_I2C_Read_nByte(QMI8658_slave_addr, reg, buf, len);
 
 	return ret;
@@ -447,8 +446,8 @@ void QMI8658_read_ae(float quat[4], float velocity[3])
 	raw_q_xyz[2] = (short)((unsigned short)(buf_reg[5] << 8) | (buf_reg[4]));
 	raw_q_xyz[3] = (short)((unsigned short)(buf_reg[7] << 8) | (buf_reg[6]));
 
-	raw_v_xyz[1] = (short)((unsigned short)(buf_reg[9] << 8) | (buf_reg[8]));
-	raw_v_xyz[2] = (short)((unsigned short)(buf_reg[11] << 8) | (buf_reg[10]));
+	raw_v_xyz[0] = (short)((unsigned short)(buf_reg[9] << 8) | (buf_reg[8]));
+	raw_v_xyz[1] = (short)((unsigned short)(buf_reg[11] << 8) | (buf_reg[10]));
 	raw_v_xyz[2] = (short)((unsigned short)(buf_reg[13] << 8) | (buf_reg[12]));
 
 	quat[0] = (float)(raw_q_xyz[0] * 1.0f) / ae_q_lsb_div;
@@ -653,9 +652,12 @@ static int stream_collect(void)
 	out->has_gyro = (s_len == 12);
 	out->t_us = time_us_32();
 	__dmb();
+	/* Only the producer writes s_head and only the consumer writes s_tail. If
+	 * the consumer falls more than a ring behind, the oldest samples are
+	 * simply overwritten; QMI8658_stream_pop() notices and skips ahead. (The
+	 * producer used to move s_tail itself, which raced with the consumer and
+	 * could make it re-read old samples.) */
 	s_head = head + 1;
-	if (s_head - s_tail > QMI8658_STREAM_RING)
-		s_tail = s_head - QMI8658_STREAM_RING; /* consumer fell behind: drop oldest */
 	return 1;
 }
 
@@ -721,19 +723,31 @@ int QMI8658_stream_running(void)
 
 int QMI8658_stream_pop(QMI8658_StreamSample *out)
 {
-	uint32_t tail = s_tail;
-	if (tail == s_head)
-		return 0;
-	__dmb();
-	*out = s_ring[tail % QMI8658_STREAM_RING];
-	/* If the producer lapped us while copying, the slot may be torn; skip. */
-	if (s_head - tail > QMI8658_STREAM_RING)
+	for (;;)
 	{
-		s_tail = s_head - QMI8658_STREAM_RING + 1;
-		return 0;
+		uint32_t head = s_head;
+		uint32_t tail = s_tail;
+		if (head - tail > QMI8658_STREAM_RING)
+			tail = head - QMI8658_STREAM_RING; /* fell behind: the oldest were overwritten */
+		if (tail == head)
+		{
+			s_tail = tail;
+			return 0;
+		}
+		__dmb();
+		*out = s_ring[tail % QMI8658_STREAM_RING];
+		__dmb();
+		/* The producer runs in an interrupt and finishes a slot before moving
+		 * s_head, so if this slot was overwritten while being copied, s_head
+		 * has moved past it by now: drop the copy and skip ahead. */
+		if (s_head - tail > QMI8658_STREAM_RING)
+		{
+			s_tail = s_head - QMI8658_STREAM_RING;
+			continue;
+		}
+		s_tail = tail + 1;
+		return 1;
 	}
-	s_tail = tail + 1;
-	return 1;
 }
 
 unsigned int QMI8658_stream_errors(void)

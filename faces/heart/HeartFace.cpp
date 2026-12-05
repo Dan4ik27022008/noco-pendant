@@ -40,7 +40,10 @@ constexpr int kSupersample = 4;
 constexpr float kCoverageGamma = 3.0f;
 
 float shapeCoverage(float coverage) {
-    return powf(coverage, kCoverageGamma);
+    // coverage^3, multiplied out: powf() is computed in (software) double
+    // precision on this chip, and this runs for all 64 pixels every frame.
+    static_assert(kCoverageGamma == 3.0f, "shapeCoverage() multiplies out a gamma of 3");
+    return coverage * coverage * coverage;
 }
 
 constexpr Color kHeartColor = {1.0f, 0.0f, 0.0f};

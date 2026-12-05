@@ -99,6 +99,21 @@ cmake -DPENDANT_USB_STDIO=OFF ..
 Note that the 64 WS2812 LEDs draw some current even when dark, and only a
 hardware switch on their supply can stop that.
 
+# Tuning double-tap detection
+
+Double-tap detection (`faces/base/DoubleTapDetector.h`) was tuned on
+recordings of real taps, shaking, walking and handling. If it misses taps or
+switches on its own on your pendant, record your own: with the pendant
+connected over USB (USB serial build, the default), run
+
+```
+powershell -ExecutionPolicy Bypass -File tools\imu-recorder\record.ps1 -Port COM5
+```
+
+It walks through a list of motions and saves the raw 1 kHz accelerometer
+data, plus every knock the firmware detected and why it did or didn't count,
+to `tools/imu-recorder/recordings/`.
+
 # Case and wiring
 
 Models to 3D print a case: https://www.printables.com/model/1814784-pendant-case-for-waveshare-rp2350-matrix-module

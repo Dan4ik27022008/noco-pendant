@@ -118,15 +118,6 @@ static constexpr bool  kAutoPowerOffResetOnMove = true;    // false — зага
 
 // Налаштування енергозбереження (вимкнення LED і WFI-сон при перевертанні вниз)
 static constexpr float kFaceDownZSign         = 1.0f;      // знак осі Z світлодіодами вниз (-1.0f або +1.0f)
-
-// Подвійне постукування: рахувати лише постукування по екрану, а удари по
-// задній кришці (брелок б'ється об груди під час ходьби) ігнорувати.
-// Напрямок визначається з kFaceDownZSign. Якщо постукування по екрану
-// перестали спрацьовувати — поставте false і повідомте.
-static constexpr bool  kFrontTapsOnly         = true;
-// Друкувати в USB-консоль кожен удар: його силу зі знаком і чи зарахований
-// він ("+2650 mg counted"). Допомагає перевірити напрямок і поріг.
-static constexpr bool  kPrintTaps             = false;
 static constexpr float kFaceDownZThreshold    = 0.85f;     // наскільки рівно лежить матрицею вниз
 static constexpr float kFaceDownSleepDelaySec = 4.0f;      // затримка без рухів до вимкнення (секунд)
 static constexpr uint32_t kDeepSleepPollMs    = 80;        // інтервал опитування датчика під час перевірки тряски (мс)
@@ -140,6 +131,15 @@ static constexpr uint8_t  kWakeOnMotionThresholdMg = 200;  // поріг рух�
 static constexpr uint32_t kShakeCheckWindowMs     = 1500;  // скільки чекати на тряску після руху (мс)
 static constexpr uint32_t kDormantCheckMs         = 500;   // резервне пробудження для перевірки датчика (мс)
 static constexpr float    kDormantMoveMg          = 300.0f; // резерв: така зміна прискорення між перевірками = рух (мг)
+
+// Подвійне постукування: рахувати лише постукування по екрану, а удари по
+// задній кришці (брелок б'ється об груди під час ходьби) ігнорувати.
+// Напрямок визначається з kFaceDownZSign. Пороги налаштовані за записами з
+// tools/imu-recorder (див. faces/base/DoubleTapDetector.h).
+static constexpr bool  kFrontTapsOnly         = true;
+// Друкувати в USB-консоль кожен удар: силу зі знаком і чи зарахований він
+// ("knock +2650 mg, motion before 8: counted"). Для перевірки налаштувань.
+static constexpr bool  kPrintTaps             = false;
 
 // Чутливість пробудження через сильну тряску
 static constexpr float kWakeShakeThreshold    = 9.0f;      // поріг сили поштовху (менше = легше розбудити)
@@ -156,7 +156,10 @@ static std::array<std::array<std::array<float, 3>, FACE_HEIGHT>, FACE_WIDTH> dit
 // 'S' stops it. While on, every 1 kHz sample, every knock the double-tap
 // detector sees and every face switch are streamed as text lines:
 //   S,<t_us>,<ax>,<ay>,<az>      accelerometer sample, mg
-//   K,<t_us>,<mg>,<counted 0/1>  knock (signed first spike) and its verdict
+//   K,<t_us>,<mg>,<counted 0/1>,<verdict>,<motion before>
+//                                knock: peak jump signed by side, whether it
+//                                counted, why (DoubleTapDetector::Verdict) and
+//                                the background motion just before it
 //   W,<t_us>,<face index>        double-tap switched the face
 // and face-down sleep is held off so the pendant can lie on a table.
 // ---------------------------------------------------------------------------
@@ -622,7 +625,17 @@ int main()
             for (int y = 0; y < FACE_HEIGHT; y++)
             {
                 const Color &p = frame.pixels[x][y];
-                float targets[3] = {p.r * kBrightness, p.g * kBrightness, p.b * kBrightness};
+                // Clamped (and NaN-safe: comparisons with NaN are false, so
+                // NaN becomes 0): a bad value from any Face would otherwise
+                // stick in that LED's accumulator for good, even after
+                // switching to another Face, and casting a negative or NaN
+                // level to uint8_t below is undefined.
+                float targets[3];
+                const float channels[3] = {p.r, p.g, p.b};
+                for (int c = 0; c < 3; c++) {
+                    float v = channels[c] * kBrightness;
+                    targets[c] = (v > 0.0f) ? (v < 255.0f ? v : 255.0f) : 0.0f;
+                }
 
                 // Each channel's true (fractional, brightness-scaled) target
                 // is accumulated over time and only the integer part is
