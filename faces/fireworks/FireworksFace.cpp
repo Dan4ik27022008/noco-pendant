@@ -15,24 +15,24 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kLaunchMinS = 0.7f;  // пауза між запусками ракет, від...
-    constexpr float kLaunchMaxS = 1.9f;  // ...до (с)
-    constexpr float kGravity    = 5.0f;  // наскільки швидко іскри падають (пікселів/с²)
-    constexpr float kTrailS     = 0.18f; // довжина світних слідів (с)
-    constexpr int   kSparksMin  = 12;    // скільки іскор у вибуху, від...
-    constexpr int   kSparksMax  = 18;    // ...до
+    constexpr float kLaunchMinS = 0.7f;  // pause between rocket launches, from...
+    constexpr float kLaunchMaxS = 1.9f;  // ...to (s)
+    constexpr float kGravity    = 5.0f;  // how fast the sparks fall (pixels/s²)
+    constexpr float kTrailS     = 0.18f; // length of the glowing trails (s)
+    constexpr int   kSparksMin  = 12;    // sparks per burst, from...
+    constexpr int   kSparksMax  = 18;    // ...to
 
     constexpr Color kRocketColor{10.0f, 7.5f, 3.4f};
     constexpr std::array kBurstColors = {
-        Color{10.0f, 0.0f, 0.0f},   // червоний
-        Color{10.0f, 7.2f, 0.0f},   // золотий
-        Color{0.0f, 9.0f, 0.0f},    // зелений
-        Color{0.0f, 7.2f, 10.0f},   // бірюзовий
-        Color{7.2f, 0.0f, 10.0f},   // фіолетовий
-        Color{10.5f, 3.4f, 4.8f},   // рожевий
-        Color{8.5f, 8.5f, 8.5f},    // білий
+        Color{10.0f, 0.0f, 0.0f},   // red
+        Color{10.0f, 7.2f, 0.0f},   // gold
+        Color{0.0f, 9.0f, 0.0f},    // green
+        Color{0.0f, 7.2f, 10.0f},   // turquoise
+        Color{7.2f, 0.0f, 10.0f},   // purple
+        Color{10.5f, 3.4f, 4.8f},   // pink
+        Color{8.5f, 8.5f, 8.5f},    // white
     };
 }
 

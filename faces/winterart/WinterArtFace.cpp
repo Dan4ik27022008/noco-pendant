@@ -11,10 +11,10 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kHoldS = 5.0f;   // скільки показувати кожну картинку (с)
-    constexpr float kFadeS = 0.7f;   // плавна поява / зникнення (с)
+    constexpr float kHoldS = 5.0f;   // how long to show each picture (s)
+    constexpr float kFadeS = 0.7f;   // fade in / fade out (s)
 
     constexpr Color kWhite{8.5f, 8.5f, 9.0f};
     constexpr Color kHat{8.5f, 0.0f, 0.0f};

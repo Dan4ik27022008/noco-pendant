@@ -14,24 +14,24 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    // Датчик вимірює температуру самого чипа: вона зазвичай на кілька градусів
-    // вища за повітря (чип і світлодіоди трохи гріються). Струсніть брелок —
-    // на 3 секунди з'явиться число градусів; якщо воно завищене, задайте тут
-    // поправку (наприклад -3.0f).
+    // The sensor measures the chip's own temperature, which is usually a few
+    // degrees above the air (the chip and LEDs warm up a little). Shake the
+    // pendant to show the degrees for 3 seconds; if it reads high, set a
+    // correction here (e.g. -3.0f).
     constexpr float kTempOffsetC = 0.0f;
-    constexpr float kSmoothingS  = 4.0f;   // згладжування: колір змінюється плавно, а не стрибками
-    constexpr float kShowDigitsS = 3.0f;   // скільки показувати число після струшування (с)
-    constexpr float kBreathS     = 4.0f;   // період «дихання» кільця (с)
+    constexpr float kSmoothingS  = 4.0f;   // smoothing: the color changes gradually, not in jumps
+    constexpr float kShowDigitsS = 3.0f;   // how long to show the number after shaking (s)
+    constexpr float kBreathS     = 4.0f;   // period of the ring's "breathing" (s)
 
-    // Колір залежно від температури (°C), між точками — плавний перехід.
+    // Color by temperature (°C), blending smoothly between the points.
     constexpr GradientStop kMood[] = {
-        {8.0f,  Color{2.4f, 6.0f, 10.0f}},  // крижаний блакитний (холодно)
-        {16.0f, Color{0.0f, 7.5f, 9.0f}},   // бірюзовий
-        {22.0f, Color{0.0f, 8.5f, 3.4f}},   // смарагдовий (кімнатна)
-        {27.0f, Color{10.0f, 5.5f, 0.0f}},  // бурштиновий (тепло, в долоні)
-        {32.0f, Color{10.0f, 3.0f, 2.4f}},  // кораловий (гаряче)
+        {8.0f,  Color{2.4f, 6.0f, 10.0f}},  // icy blue (cold)
+        {16.0f, Color{0.0f, 7.5f, 9.0f}},   // turquoise
+        {22.0f, Color{0.0f, 8.5f, 3.4f}},   // emerald (room temperature)
+        {27.0f, Color{10.0f, 5.5f, 0.0f}},  // amber (warm, in a hand)
+        {32.0f, Color{10.0f, 3.0f, 2.4f}},  // coral (hot)
     };
 
     // 3x5 digits for the temperature readout.

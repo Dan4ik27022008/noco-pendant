@@ -16,77 +16,77 @@
 
 namespace {
     // =========================================================================
-    // 1. ВИБІР АНІМАЦІЙ (закоментуйте через // рядки, які хочете прибрати)
+    // 1. ANIMATION SELECTION (comment out with // the lines you want to remove)
     // =========================================================================
     constexpr std::initializer_list<CrabFace::State> kEnabledAnimations = {
-        CrabFace::State::Thinking,      // Мислення (Clauding...) зі спінером
-        CrabFace::State::Coding,        // Швидкий друк та рядки коду зверху
-        CrabFace::State::GitPush,       // Деплой коміт-пакета в хмару
-        CrabFace::State::BugHunt,       // Полювання на жука зверху
-        CrabFace::State::Terminal,      // Консоль ">_" з миготливим курсором
-        CrabFace::State::Reading,       // Читання сторінки документації
-        CrabFace::State::Compacting,    // Хвиля стиснення контексту
-        CrabFace::State::Music,         // Lo-Fi навушники та ноти
-        CrabFace::State::CoffeeBreak,   // Чашка кави з парою
-        CrabFace::State::Workout,       // Розминка зі штангою та присідання
-        CrabFace::State::Dance,         // Танець під 4-смуговий еквалайзер
-        CrabFace::State::Eureka,        // Ідея! Золотий знак оклику та підскок
-        CrabFace::State::Juggling,      // Жонглювання трьома кольоровими сферами
-        CrabFace::State::PingPong,      // Пінг-понг золотим м'ячиком
-        CrabFace::State::RainyDay,      // Дощ і парасолька над головою
-        CrabFace::State::RocketLaunch,  // Запуск ракети вгору
-        CrabFace::State::MatrixRain,    // Зелений цифровий дощ "Матриці"
-        CrabFace::State::Scanning,      // Радарний пошук збігів по коду
-        CrabFace::State::LaserFocus,    // Бірюзові очі та побудова блоку
-        CrabFace::State::MagicTrick,    // Фокус із перетворенням сфери на іскри
-        CrabFace::State::HeartLove,     // Пульсуюче серце та рум'янець
-        CrabFace::State::FireBreath,    // Вогняні іскри від перегріву
+        CrabFace::State::Thinking,      // Thinking (Clauding...) with a spinner
+        CrabFace::State::Coding,        // Fast typing and lines of code above
+        CrabFace::State::GitPush,       // Deploying a commit package to the cloud
+        CrabFace::State::BugHunt,       // Hunting a bug above
+        CrabFace::State::Terminal,      // Console ">_" with a blinking cursor
+        CrabFace::State::Reading,       // Reading a documentation page
+        CrabFace::State::Compacting,    // Context compaction wave
+        CrabFace::State::Music,         // Lo-fi headphones and notes
+        CrabFace::State::CoffeeBreak,   // Steaming cup of coffee
+        CrabFace::State::Workout,       // Workout with a barbell and squats
+        CrabFace::State::Dance,         // Dancing to a 4-band equalizer
+        CrabFace::State::Eureka,        // Idea! Golden exclamation mark and a hop
+        CrabFace::State::Juggling,      // Juggling three colored balls
+        CrabFace::State::PingPong,      // Ping-pong with a golden ball
+        CrabFace::State::RainyDay,      // Rain and an umbrella overhead
+        CrabFace::State::RocketLaunch,  // Rocket launch
+        CrabFace::State::MatrixRain,    // Green "Matrix" digital rain
+        CrabFace::State::Scanning,      // Radar search for matches in the code
+        CrabFace::State::LaserFocus,    // Turquoise eyes and building a block
+        CrabFace::State::MagicTrick,    // Magic trick turning a ball into sparks
+        CrabFace::State::HeartLove,     // Pulsing heart and a blush
+        CrabFace::State::FireBreath,    // Fiery sparks from overheating
     };
 
     // =========================================================================
-    // 2. ТАЙМЕРИ АНІМАЦІЇ СНУ КРАБА (у звичайному положенні)
+    // 2. CRAB SLEEP ANIMATION TIMERS (in the normal position)
     // =========================================================================
-    // Через скільки секунд без руху краб позіхне й засне на екрані:
-    // 120.0f = 2 хвилини, 150.0f = 2.5 хвилини, 180.0f = 3 хвилини.
+    // After how many seconds without movement the crab yawns and falls asleep:
+    // 120.0f = 2 minutes, 150.0f = 2.5 minutes, 180.0f = 3 minutes.
     constexpr float kCrabSleepAfterSec  = 150.0f;
 
-    // Салют при струшуванні (працює, коли модуль увімкнений)
-    constexpr bool  kEnableShakeFirework  = true;  // false — вимкнути салют
-    constexpr float kCelebrateCooldownSec = 10.0f; // пауза між салютами (секунд)
+    // Fireworks on shaking (works while the pendant is on)
+    constexpr bool  kEnableShakeFirework  = true;  // false = no fireworks
+    constexpr float kCelebrateCooldownSec = 10.0f; // pause between fireworks (seconds)
 
-    // Будь-яке обертання швидше за цей поріг (градусів/с) рахується рухом і
-    // будить краба. Гіроскоп не залежить від частоти кадрів, на відміну від
-    // різниці орієнтації між двома сусідніми семплами.
+    // Any rotation faster than this (degrees/s) counts as movement and wakes
+    // the crab. The gyro doesn't depend on the frame rate, unlike the
+    // orientation difference between two consecutive samples.
     constexpr float kWakeGyroDps = 45.0f;
 
     // =========================================================================
-    // 3. ЯК НАЛАШТОВУВАТИ КОЛЬОРИ: Color{R, G, B}
+    // 3. HOW TO SET COLORS: Color{R, G, B}
     // =========================================================================
-    // У main.cpp кожен канал множиться на kBrightness (за замовчуванням 0.3f)
-    // і перетворюється на цілий рівень світлодіода (0..255) через дизеринг.
+    // In main.cpp each channel is multiplied by kBrightness (0.3f by default)
+    // and turned into an integer LED level (0..255) by dithering.
     //
-    // ГОЛОВНЕ ПРАВИЛО ПРОТИ МЕРЕХТІННЯ:
-    // Будь-який активний (ненульовий) канал має бути >= 3.4f!
-    // Чому: 3.4f * 0.3f = 1.02 (>= 1.0), тому діод світить стабільно кожен кадр.
-    // Якщо поставити 1.0f (1.0 * 0.3 = 0.3), діод вмикатиметься лише у 30% кадрів
-    // і буде помітно мерехтіти.
+    // THE MAIN RULE AGAINST FLICKER:
+    // Any active (non-zero) channel must be >= 3.4f!
+    // Why: 3.4f * 0.3f = 1.02 (>= 1.0), so the LED is lit steadily every frame.
+    // With 1.0f (1.0 * 0.3 = 0.3) the LED would only be on in 30% of frames
+    // and visibly flicker.
     //
-    // ШПАРГАЛКА ПОПУЛЯРНИХ КОЛЬОРІВ (при kBrightness = 0.3f):
-    //   Червоний:      Color{10.0f, 0.0f,  0.0f}
-    //   Помаранчевий:  Color{10.0f, 3.4f,  0.0f}  (фірмовий колір Claude)
-    //   Жовтий:        Color{10.0f, 7.2f,  0.0f}
-    //   Зелений:       Color{0.0f,  8.5f,  0.0f}
-    //   Бірюзовий:     Color{0.0f,  7.2f, 10.0f}
-    //   Синій:         Color{0.0f,  3.6f, 10.0f}
-    //   Фіолетовий:    Color{7.2f,  0.0f, 10.0f}
-    //   Рожевий:       Color{10.5f, 3.4f,  4.8f}
-    //   Білий:         Color{8.5f,  8.5f,  8.5f}
-    //   Вимкнено:      Color{0.0f,  0.0f,  0.0f}
+    // CHEAT SHEET OF COMMON COLORS (at kBrightness = 0.3f):
+    //   Red:           Color{10.0f, 0.0f,  0.0f}
+    //   Orange:        Color{10.0f, 3.4f,  0.0f}  (Claude's brand color)
+    //   Yellow:        Color{10.0f, 7.2f,  0.0f}
+    //   Green:         Color{0.0f,  8.5f,  0.0f}
+    //   Turquoise:     Color{0.0f,  7.2f, 10.0f}
+    //   Blue:          Color{0.0f,  3.6f, 10.0f}
+    //   Purple:        Color{7.2f,  0.0f, 10.0f}
+    //   Pink:          Color{10.5f, 3.4f,  4.8f}
+    //   White:         Color{8.5f,  8.5f,  8.5f}
+    //   Off:           Color{0.0f,  0.0f,  0.0f}
     // =========================================================================
-    constexpr Color kCrabBody{10.0f, 3.4f, 0.0f};      // тулуб краба
-    constexpr Color kCrabClaw{11.0f, 4.2f, 0.0f};      // клешні (трохи яскравіші)
-    constexpr Color kCrabLeg{7.5f, 3.4f, 0.0f};        // лапки
-    constexpr Color kCrabBlush{10.0f, 3.4f, 3.8f};     // рум'янець
+    constexpr Color kCrabBody{10.0f, 3.4f, 0.0f};      // crab body
+    constexpr Color kCrabClaw{11.0f, 4.2f, 0.0f};      // claws (slightly brighter)
+    constexpr Color kCrabLeg{7.5f, 3.4f, 0.0f};        // legs
+    constexpr Color kCrabBlush{10.0f, 3.4f, 3.8f};     // blush
 
     constexpr Color kSparkCoral{10.0f, 3.6f, 0.0f};
     constexpr Color kSparkGold{10.0f, 7.2f, 0.0f};
@@ -139,8 +139,8 @@ void CrabFace::wakeUp(float nextAnimDelay) {
     if (state_ == State::Sleeping || state_ == State::SnoozeYawn) {
         enterState(State::Idle, nextAnimDelay);
         blinkRemaining_ = 0.14f;
-        doubleBlinkQueued_ = true;   // сонне подвійне кліпання після пробудження
-        rotateHopTimer_ = 0.3f;      // підскок від несподіванки
+        doubleBlinkQueued_ = true;   // sleepy double blink after waking up
+        rotateHopTimer_ = 0.3f;      // startled hop
     }
 }
 
@@ -229,10 +229,10 @@ float CrabFace::getLocalTiltX() const {
     float gravY = -gx_;
 
     switch (rotation_) {
-        case 0: return gravX;   // USB вгорі
-        case 1: return -gravY;  // USB справа (90° CW)
-        case 2: return -gravX;  // USB знизу (180°)
-        case 3: return gravY;   // USB зліва (90° CCW)
+        case 0: return gravX;   // USB up
+        case 1: return -gravY;  // USB right (90° CW)
+        case 2: return -gravX;  // USB down (180°)
+        case 3: return gravY;   // USB left (90° CCW)
         default: return gravX;
     }
 }
@@ -322,7 +322,7 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
         idleTime_ += dt;
     }
 
-    // Візуальне засинання краба через 2.5 хв (kCrabSleepAfterSec) без рухів
+    // The crab visibly falls asleep after 2.5 min (kCrabSleepAfterSec) without movement
     float yawnThreshold = kCrabSleepAfterSec - 2.6f;
     if (state_ != State::Sleeping && state_ != State::SnoozeYawn && !tilting) {
         if (!yawnedBeforeSleep_ && idleTime_ >= yawnThreshold) {
@@ -333,7 +333,7 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
         }
     }
 
-    // Таймер зміни станів (спец-анімації вмикаються раз на 8..16 секунд)
+    // State change timer (special animations start every 8..16 seconds)
     if (state_ != State::Sleeping) {
         stateTimer_ -= dt;
         if (stateTimer_ <= 0.0f) {
@@ -351,14 +351,14 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
         }
     }
 
-    // Періодичне кліпання очима (одинарне та випадкове подвійне)
+    // Periodic blinking (single and an occasional double)
     if (state_ == State::Sleeping) {
         blinkRemaining_ = 1.0f;
     } else if (blinkRemaining_ > 0.0f) {
         blinkRemaining_ -= dt;
         if (blinkRemaining_ <= 0.0f && doubleBlinkQueued_) {
-            // Друге кліпання подвійного: після нього — звичайна пауза,
-            // без шансу запустити ще одне подвійне (раніше могло ланцюжитись).
+            // Second blink of a double: after it comes the normal pause, with no
+            // chance of starting another double (it used to chain).
             doubleBlinkQueued_ = false;
             blinkTimer_ = 0.14f;
             secondBlinkPending_ = true;
@@ -379,7 +379,7 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
         }
     }
 
-    // Горизонтальний рух при нахилі або під час танцю
+    // Horizontal movement when tilted or while dancing
     if (tilting && state_ != State::Sleeping) {
         moveAccum_ += localTiltX * dt * 4.2f;
         if (moveAccum_ >= 1.0f) {
@@ -423,18 +423,18 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
             case State::RainyDay:     speed = 5.0f;  break;
             case State::HeartLove:    speed = 4.5f;  break;
             case State::SnoozeYawn:   speed = 3.0f;  break;
-            case State::Sleeping:     speed = 0.8f;  break;  // повільне сонне дихання
+            case State::Sleeping:     speed = 0.8f;  break;  // slow sleepy breathing
             default:                  speed = 2.0f;  break;
         }
         animPhase_ += dt * speed;
     }
 
-    FaceFrame frame{};  // value-init: усі пікселі вже чорні
+    FaceFrame frame{};  // value-init: all pixels are already black
 
     int step = static_cast<int>(animPhase_);
     bool stepAlt = (step % 2) == 1;
 
-    // Вертикальна позиція тіла
+    // Vertical body position
     int baseY = 3;
     if (rotateHopTimer_ > 0.0f) {
         baseY = 2;
@@ -454,14 +454,14 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
         baseY = stepAlt ? 4 : 3;
     }
 
-    // 1. Основний тулуб Clawd (6x3 пікселі)
+    // 1. Clawd's main body (6x3 pixels)
     for (int bx = 1; bx <= 6; ++bx) {
         for (int by = 0; by < 3; ++by) {
             setPixelRotated(frame, offsetX_ + bx, baseY + by, kCrabBody);
         }
     }
 
-    // 2. Очі та міміка (ряд baseY + 1..2)
+    // 2. Eyes and expressions (rows baseY + 1..2)
     if (state_ == State::Celebrate || state_ == State::CoffeeBreak || state_ == State::HeartLove) {
         setPixelRotated(frame, offsetX_ + 2, baseY + 1, kBlack);
         setPixelRotated(frame, offsetX_ + 5, baseY + 1, kBlack);
@@ -510,15 +510,15 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
             setPixelRotated(frame, offsetX_ + 5, baseY + 1, kBlack);
         }
     } else if (state_ == State::Sleeping) {
-        // Сонні очі: опущені на ряд нижче, щоб сплячий краб не був
-        // суцільним помаранчевим блоком. Звичайне кліпання — як і раніше.
+        // Sleepy eyes: one row lower, so the sleeping crab isn't a solid
+        // orange block. Normal blinking is as before.
         setPixelRotated(frame, offsetX_ + 2, baseY + 2, kBlack);
         setPixelRotated(frame, offsetX_ + 5, baseY + 2, kBlack);
     }
 
-    // 3. Клешні:
-    // lx = 0 (ліворуч на екрані) — права клешня краба
-    // lx = 7 (праворуч на екрані) — ліва клешня краба
+    // 3. Claws:
+    // lx = 0 (left on screen) is the crab's right claw
+    // lx = 7 (right on screen) is the crab's left claw
     int crabRightClawY = baseY + 1;
     int crabLeftClawY = baseY + 1;
 
@@ -558,7 +558,7 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
     setPixelRotated(frame, offsetX_ + 0, crabRightClawY, kCrabClaw);
     setPixelRotated(frame, offsetX_ + 7, crabLeftClawY, kCrabClaw);
 
-    // 4. Чотири лапки знизу: ▘▘ ▝▝
+    // 4. Four legs below: ▘▘ ▝▝
     int legY = baseY + 3;
     if (tilting || state_ == State::Dance) {
         if (!stepAlt) {
@@ -579,7 +579,7 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
         setPixelRotated(frame, offsetX_ + 6, legY, kCrabLeg);
     }
 
-    // 5. Верхня панель подій та реквізиту (ly = 0..1)
+    // 5. Top strip for events and props (ly = 0..1)
     if (state_ == State::Thinking) {
         if (stateTimer_ > 0.55f) {
             static constexpr int kSpinX[4] = {3, 4, 4, 3};
@@ -758,10 +758,10 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
             setPixelRotated(frame, 4, 1, kCodeGreen);
         }
     } else if (state_ == State::HeartLove) {
-        // Серцебиття: два швидкі удари (велике серце), потім пауза (мале).
+        // Heartbeat: two quick beats (big heart), then a pause (small heart).
         bool beat = (step % 4) == 0 || (step % 4) == 2;
         if (beat) {
-            // Велике серце 6x3 над головою
+            // Big 6x3 heart above the head
             static constexpr int kBig[][2] = {
                 {1, 0}, {2, 0}, {5, 0}, {6, 0},
                 {1, 1}, {2, 1}, {3, 1}, {4, 1}, {5, 1}, {6, 1},
@@ -769,7 +769,7 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
             };
             for (const auto &p : kBig) setPixelRotated(frame, p[0], p[1], kHeartPink);
         } else {
-            // Мале серце 4x3
+            // Small 4x3 heart
             static constexpr int kSmall[][2] = {
                 {2, 0}, {5, 0},
                 {2, 1}, {3, 1}, {4, 1}, {5, 1},
@@ -783,8 +783,8 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
         setPixelRotated(frame, stepAlt ? 2 : 3, 0, kSparkGold);
         setPixelRotated(frame, stepAlt ? 4 : 5, 0, kSparkGold);
     } else if (state_ == State::Celebrate) {
-        // Феєрверк: ракета злітає, вибухає кільцем і осипається іскрами.
-        // Кожен наступний салют — з іншого боку та іншого кольору.
+        // Fireworks: a rocket goes up, bursts into a ring and showers sparks.
+        // Each salvo comes from the other side and in another color.
         static constexpr Color kBurst[4] = {kSparkGold, kSparkCyan, kHeartPink, kCodeGreen};
         int shot = step / 6;
         int t = step % 6;
@@ -794,18 +794,18 @@ FaceFrame CrabFace::getFrame(uint32_t dtUs) {
             setPixelRotated(frame, mirror ? (FACE_WIDTH - 1 - x) : x, y, c);
         };
         if (t == 0) {
-            spark(2, 1, kSparkCoral);                    // старт ракети
+            spark(2, 1, kSparkCoral);                    // rocket launch
         } else if (t == 1) {
-            spark(2, 0, kCursorWhite);                   // ракета вгорі
-            spark(2, 1, kSparkCoral);                    // слід
+            spark(2, 0, kCursorWhite);                   // rocket at the top
+            spark(2, 1, kSparkCoral);                    // trail
         } else if (t == 2) {
-            spark(2, 0, kCursorWhite);                   // спалах
+            spark(2, 0, kCursorWhite);                   // flash
             spark(1, 0, bc); spark(3, 0, bc); spark(2, 1, bc);
         } else if (t == 3) {
-            spark(1, 1, bc); spark(3, 1, bc);            // кільце розширюється
+            spark(1, 1, bc); spark(3, 1, bc);            // ring expanding
             spark(0, 0, bc); spark(4, 0, bc);
         } else if (t == 4) {
-            spark(1, 1, kSparkGold); spark(4, 1, bc);    // іскри осипаються
+            spark(1, 1, kSparkGold); spark(4, 1, bc);    // sparks falling
         }
     } else if (state_ == State::Sleeping) {
         int zPhase = step % 3;

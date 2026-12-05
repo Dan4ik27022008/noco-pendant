@@ -16,7 +16,7 @@ class CrabFace : public Face {
 public:
     enum class State : uint8_t {
         Idle = 0,
-        // Випадкові тематичні анімації
+        // Random themed animations
         Thinking,
         Coding,
         GitPush,
@@ -39,7 +39,7 @@ public:
         MagicTrick,
         HeartLove,
         FireBreath,
-        // Системні / умовні стани
+        // System / conditional states
         SnoozeYawn,
         Celebrate,
         Sleeping
@@ -74,7 +74,7 @@ private:
     float celebrateCooldown_ = 2.5f;
     float rotateHopTimer_ = 0.0f;
 
-    // 0: USB вгорі, 1: USB справа (90° CW), 2: USB знизу (180°), 3: USB зліва (90° CCW)
+    // 0: USB up, 1: USB right (90° CW), 2: USB down (180°), 3: USB left (90° CCW)
     int rotation_ = 0;
     float gx_ = -1.0f;
     float gy_ = 0.0f;

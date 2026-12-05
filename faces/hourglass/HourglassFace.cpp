@@ -15,21 +15,21 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kGrainIntervalS = 0.9f;  // як часто одна піщинка проходить горлечко (с)
-    constexpr float kStepS          = 0.07f; // швидкість падіння піщинок (с на клітинку)
-    constexpr float kColorBlendS    = 2.0f;  // за скільки секунд пісок плавно змінює колір
-    constexpr bool  kShowGlass      = true;  // тьмяний контур скла навколо колб
+    constexpr float kGrainIntervalS = 0.9f;  // how often one grain passes through the neck (s)
+    constexpr float kStepS          = 0.07f; // grain falling speed (s per cell)
+    constexpr float kColorBlendS    = 2.0f;  // how many seconds the sand takes to change color
+    constexpr bool  kShowGlass      = true;  // dim glass outline around the bulbs
 
-    // Кольори піску: кожен переворот — наступний колір.
+    // Sand colors: each flip moves on to the next color.
     constexpr std::array kSandColors = {
-        Color{10.0f, 6.5f, 1.2f},  // золотий пісок
-        Color{10.0f, 3.4f, 2.4f},  // кораловий
-        Color{0.0f, 7.2f, 10.0f},  // бірюзовий
-        Color{10.5f, 3.4f, 6.0f},  // рожевий
-        Color{4.5f, 9.0f, 0.0f},   // лаймовий
-        Color{7.2f, 0.0f, 10.0f},  // фіолетовий
+        Color{10.0f, 6.5f, 1.2f},  // golden sand
+        Color{10.0f, 3.4f, 2.4f},  // coral
+        Color{0.0f, 7.2f, 10.0f},  // turquoise
+        Color{10.5f, 3.4f, 6.0f},  // pink
+        Color{4.5f, 9.0f, 0.0f},   // lime
+        Color{7.2f, 0.0f, 10.0f},  // purple
     };
     constexpr Color kGlassColor{1.2f, 1.6f, 2.6f};
 

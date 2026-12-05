@@ -111,51 +111,52 @@ static constexpr bool kPrintLoopStats = false;
 // average brightness and hue without the whole matrix visibly strobing.
 static constexpr float kBrightness = 0.3f;
 
-// Налаштування автовимкнення за часом (вимкнення LED і WFI-сон після заданого часу)
-static constexpr bool  kEnableAutoPowerOff      = true;    // true — увімкнути автовимкнення, false — вимкнути
-static constexpr float kAutoPowerOffMinutes     = 60.0f;  // час до вимкнення у хвилинах (60.0f = 1 годинa)
-static constexpr bool  kAutoPowerOffResetOnMove = true;    // false — загальний час роботи; true — скидати таймер при русі
+// Auto power-off by time (LEDs off and sleep after the set time)
+static constexpr bool  kEnableAutoPowerOff      = true;    // true = auto power-off on, false = off
+static constexpr float kAutoPowerOffMinutes     = 60.0f;  // time until power-off in minutes (60.0f = 1 hour)
+static constexpr bool  kAutoPowerOffResetOnMove = true;    // false = total time on; true = movement restarts the timer
 
-// Налаштування енергозбереження (вимкнення LED і WFI-сон при перевертанні вниз)
-static constexpr float kFaceDownZSign         = 1.0f;      // знак осі Z світлодіодами вниз (-1.0f або +1.0f)
-static constexpr float kFaceDownZThreshold    = 0.85f;     // наскільки рівно лежить матрицею вниз
-static constexpr float kFaceDownSleepDelaySec = 4.0f;      // затримка без рухів до вимкнення (секунд)
-static constexpr uint32_t kDeepSleepPollMs    = 80;        // інтервал опитування датчика під час перевірки тряски (мс)
+// Power saving (LEDs off and sleep when laid screen-down)
+static constexpr float kFaceDownZSign         = 1.0f;      // sign of the Z axis with the LEDs facing down (-1.0f or +1.0f)
+static constexpr float kFaceDownZThreshold    = 0.85f;     // how flat it must lie screen-down
+static constexpr float kFaceDownSleepDelaySec = 4.0f;      // time lying still before it sleeps (seconds)
+static constexpr uint32_t kDeepSleepPollMs    = 80;        // sensor poll interval while checking for the wake shake (ms)
 
-// Глибокий сон: CPU повністю зупиняється (dormant) і прокидається від
-// датчика руху (Wake-on-Motion на лінії INT1 -> GPIO8). Після руху протягом
-// kShakeCheckWindowMs опитується акселерометр, як і раніше, і якщо тряски
-// не було — знову засинає. false — старий режим: опитування кожні kDeepSleepPollMs.
+// Deep sleep: the CPU stops completely (dormant) and is woken by the motion
+// sensor (Wake-on-Motion on the INT1 line -> GPIO8). After a movement the
+// accelerometer is polled for kShakeCheckWindowMs as before, and if there was
+// no wake shake it goes back to sleep. false = the old mode: poll every
+// kDeepSleepPollMs.
 static constexpr bool     kUseWakeOnMotion        = true;
-static constexpr uint8_t  kWakeOnMotionThresholdMg = 200;  // поріг руху для пробудження CPU (мг, 1..255)
-static constexpr uint32_t kShakeCheckWindowMs     = 1500;  // скільки чекати на тряску після руху (мс)
-static constexpr uint32_t kDormantCheckMs         = 500;   // резервне пробудження для перевірки датчика (мс)
-static constexpr float    kDormantMoveMg          = 300.0f; // резерв: така зміна прискорення між перевірками = рух (мг)
+static constexpr uint8_t  kWakeOnMotionThresholdMg = 200;  // movement that wakes the CPU (mg, 1..255)
+static constexpr uint32_t kShakeCheckWindowMs     = 1500;  // how long to wait for the shake after a movement (ms)
+static constexpr uint32_t kDormantCheckMs         = 500;   // backup wake-up to check the sensor (ms)
+static constexpr float    kDormantMoveMg          = 300.0f; // backup: this much change between checks = movement (mg)
 
-// Вбудовані фільтри нижніх частот датчика руху: -1 — вимкнено, 0..3 — режим
-// (3 — найслабше згладжування, 0 — найсильніше).
-// Акселерометр — вимкнено. Виміряно на цьому брелоку в спокої: шум і без
-// фільтра лише 3-5 мг (~0.3° нахилу, на екрані 8x8 непомітно), а жоден режим
-// фільтра його помітно не зменшив. Натомість фільтр згладжує саме ті різкі
-// сплески тривалістю 1-2 мс, якими є постукування, а розпізнавання налаштоване
-// на нефільтрованих даних. Гіроскоп використовують лише краб і Flappy як
-// ознаку руху — йому легкий фільтр не шкодить.
+// The motion sensor's built-in low-pass filters: -1 = off, 0..3 = mode
+// (3 = lightest smoothing, 0 = strongest).
+// Accelerometer: off. Measured on this pendant at rest: the noise is only
+// 3-5 mg even without a filter (~0.3 deg of tilt, invisible on 8x8), and no
+// filter mode reduced it noticeably. The filter would instead smooth exactly
+// the sharp 1-2 ms spikes that taps are made of, and tap detection is tuned
+// on unfiltered data. The gyro is only used by the crab and Flappy as a
+// "moving" signal, so a light filter does it no harm.
 static constexpr int   kAccelLowPassMode      = -1;
 static constexpr int   kGyroLowPassMode       = 3;
 
-// Подвійне постукування: рахувати лише постукування по екрану, а удари по
-// задній кришці (брелок б'ється об груди під час ходьби) ігнорувати.
-// Напрямок визначається з kFaceDownZSign. Пороги налаштовані за записами з
-// tools/imu-recorder (див. faces/base/DoubleTapDetector.h).
+// Double-tap: count only taps on the screen and ignore knocks on the back
+// (the pendant bouncing against your chest while walking). The direction
+// comes from kFaceDownZSign. Thresholds were tuned on recordings made with
+// tools/imu-recorder (see faces/base/DoubleTapDetector.h).
 static constexpr bool  kFrontTapsOnly         = true;
-// Друкувати в USB-консоль кожен удар: силу зі знаком і чи зарахований він
-// ("knock +2650 mg, motion before 8: counted"). Для перевірки налаштувань.
+// Print every knock to the USB console: its signed strength and whether it
+// counted ("knock +2650 mg, motion before 8: counted"). For checking the tuning.
 static constexpr bool  kPrintTaps             = false;
 
-// Чутливість пробудження через сильну тряску
-static constexpr float kWakeShakeThreshold    = 9.0f;      // поріг сили поштовху (менше = легше розбудити)
-static constexpr int   kWakeRequiredShakes    = 2;         // скільки різких поштовхів потрібно
-static constexpr uint64_t kWakeShakeWindowUs  = 500000;    // вікно часу для серії поштовхів (0.5 с)
+// Wake-up by a strong shake
+static constexpr float kWakeShakeThreshold    = 9.0f;      // jolt strength threshold (lower = easier to wake)
+static constexpr int   kWakeRequiredShakes    = 2;         // how many sharp jolts are needed
+static constexpr uint64_t kWakeShakeWindowUs  = 500000;    // time window for the series of jolts (0.5 s)
 
 // Per-pixel-per-channel dither accumulators for kBrightness; persists
 // across frames regardless of which Face is currently active.
@@ -377,29 +378,29 @@ static constexpr FaceFactory kFaceFactories[] = {
     [] () -> Face * { return new SnakeFace{}; },
     [] () -> Face * { return new HeartFace{}; },
 
-    // Сенсорні ефекти (IMU + датчик температури)
-    [] () -> Face * { return new HourglassFace{}; },     // пісочний годинник
-    [] () -> Face * { return new LavaLampFace{}; },      // лава-лампа
-    [] () -> Face * { return new FortuneBallFace{}; },   // куля передбачень: потрусити й покласти
-    [] () -> Face * { return new DiceFace{}; },          // кубик D6: потрусити й покласти
-    [] () -> Face * { return new CoinFace{}; },          // монетка: потрусити й покласти
-    [] () -> Face * { return new MoodRingFace{}; },      // кільце настрою (температура; струснути — градуси)
+    // Sensor effects (IMU + temperature sensor)
+    [] () -> Face * { return new HourglassFace{}; },     // hourglass
+    [] () -> Face * { return new LavaLampFace{}; },      // lava lamp
+    [] () -> Face * { return new FortuneBallFace{}; },   // fortune ball: shake, then let it settle
+    [] () -> Face * { return new DiceFace{}; },          // D6 die: shake, then lay it down
+    [] () -> Face * { return new CoinFace{}; },          // coin: shake, then lay it down
+    [] () -> Face * { return new MoodRingFace{}; },      // mood ring (temperature; shake = show degrees)
 
-    // Процедурні анімації
-    [] () -> Face * { return new FireFace{}; },          // камін (нахил — вітер)
-    [] () -> Face * { return new AuroraFace{}; },        // північне сяйво
-    [] () -> Face * { return new KaleidoscopeFace{}; },  // калейдоскоп (струснути — новий візерунок)
+    // Procedural animations
+    [] () -> Face * { return new FireFace{}; },          // fireplace (tilt = wind)
+    [] () -> Face * { return new AuroraFace{}; },        // northern lights
+    [] () -> Face * { return new KaleidoscopeFace{}; },  // kaleidoscope (shake = new pattern)
 
-    // Анімації та піксель-арт
-    [] () -> Face * { return new AquariumFace{}; },      // акваріум
-    [] () -> Face * { return new YinYangFace{}; },       // інь-янь
-    [] () -> Face * { return new SkullFace{}; },         // череп
+    // Animations and pixel art
+    [] () -> Face * { return new AquariumFace{}; },      // aquarium
+    [] () -> Face * { return new YinYangFace{}; },       // yin-yang
+    [] () -> Face * { return new SkullFace{}; },         // skull
 
-    // Зимові
-    [] () -> Face * { return new SnowfallFace{}; },      // снігопад (струснути — сніжна куля)
-    [] () -> Face * { return new ChristmasTreeFace{}; }, // ялинка
-    [] () -> Face * { return new WinterArtFace{}; },     // сніговик, сніжинка, подарунок
-    [] () -> Face * { return new FireworksFace{}; },     // новорічний салют
+    // Winter
+    [] () -> Face * { return new SnowfallFace{}; },      // snowfall (shake = snow globe)
+    [] () -> Face * { return new ChristmasTreeFace{}; }, // Christmas tree
+    [] () -> Face * { return new WinterArtFace{}; },     // snowman, snowflake, gift
+    [] () -> Face * { return new FireworksFace{}; },     // New Year fireworks
 };
 
 int main()
@@ -455,7 +456,7 @@ int main()
     uint64_t awakeStartUs = lastUs;
     constexpr uint64_t kAutoPowerOffUs = static_cast<uint64_t>(kAutoPowerOffMinutes * 60.0f * 1000000.0f);
 
-    // Контроль нерухомості при перевертанні вниз
+    // Stillness tracking for screen-down sleep
     float faceDownStillSec = 0.0f;
     bool hasPrevOrient = false;
     float prevOrient[3] = {0.0f, 0.0f, 0.0f};
@@ -559,7 +560,7 @@ int main()
             sample.orientation[0] = sample.orientation[1] = sample.orientation[2] = 0.0f;
         }
 
-        // Перевірка положення "світлодіодами вниз" без рухів
+        // Check for lying "LEDs down" without moving
         float orientJerk = 0.0f;
         if (hasPrevOrient) {
             float dx = sample.orientation[0] - prevOrient[0];

@@ -15,24 +15,24 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kTwinkleS = 0.6f;   // як швидко гірлянда загоряється/гасне (с)
-    constexpr bool  kSnow     = true;   // сніжинки пролітають повз ялинку
+    constexpr float kTwinkleS = 0.6f;   // how fast the garland lights fade on/off (s)
+    constexpr bool  kSnow     = true;   // snowflakes drift past the tree
 
     constexpr Color kTree{0.0f, 6.0f, 1.0f};
     constexpr Color kTrunk{6.5f, 2.4f, 0.0f};
     constexpr Color kStar{10.0f, 7.2f, 0.0f};
     constexpr Color kSnowColor{7.0f, 7.0f, 8.5f};
 
-    // Кольори вогників гірлянди.
+    // Garland light colors.
     constexpr std::array kLightColors = {
-        Color{10.0f, 0.0f, 0.0f},   // червоний
-        Color{10.0f, 7.2f, 0.0f},   // золотий
-        Color{0.0f, 3.6f, 10.0f},   // синій
-        Color{10.5f, 3.4f, 4.8f},   // рожевий
-        Color{8.5f, 8.5f, 8.5f},    // білий
-        Color{7.2f, 0.0f, 10.0f},   // фіолетовий
+        Color{10.0f, 0.0f, 0.0f},   // red
+        Color{10.0f, 7.2f, 0.0f},   // gold
+        Color{0.0f, 3.6f, 10.0f},   // blue
+        Color{10.5f, 3.4f, 4.8f},   // pink
+        Color{8.5f, 8.5f, 8.5f},    // white
+        Color{7.2f, 0.0f, 10.0f},   // purple
     };
 
     // 'S' star, 'G' needles, 'L' needles with a garland light, 'T' trunk.

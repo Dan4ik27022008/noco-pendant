@@ -15,17 +15,17 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kSpeed   = 1.0f;   // швидкість перетікання хвиль (більше = швидше)
-    constexpr float kScale   = 0.10f;  // розмір хвиль (менше = ширші, плавніші хвилі)
-    constexpr float kMinGlow = 0.35f;  // найтемніші місця (0 = чорні провали, 1 = без провалів)
+    constexpr float kSpeed   = 1.0f;   // how fast the waves flow (higher = faster)
+    constexpr float kScale   = 0.10f;  // wave size (lower = wider, smoother waves)
+    constexpr float kMinGlow = 0.35f;  // darkest spots (0 = black gaps, 1 = no gaps)
 
     constexpr GradientStop kColors[] = {
-        {0.00f, Color{0.0f, 9.0f, 2.4f}},   // смарагдовий
-        {0.40f, Color{0.0f, 7.2f, 10.0f}},  // бірюзовий
-        {0.75f, Color{6.5f, 0.0f, 10.0f}},  // фіолетовий
-        {1.00f, Color{0.0f, 9.0f, 2.4f}},   // і знову смарагдовий
+        {0.00f, Color{0.0f, 9.0f, 2.4f}},   // emerald
+        {0.40f, Color{0.0f, 7.2f, 10.0f}},  // turquoise
+        {0.75f, Color{6.5f, 0.0f, 10.0f}},  // purple
+        {1.00f, Color{0.0f, 9.0f, 2.4f}},   // and back to emerald
     };
 
     // 2D simplex noise (Gustavson's reference algorithm), result ~[-1, 1].

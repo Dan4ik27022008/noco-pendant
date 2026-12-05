@@ -14,12 +14,12 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kSpeed      = 1.0f;  // швидкість руху точок
-    constexpr float kTrailS     = 0.45f; // довжина слідів (с)
-    constexpr bool  kEightFold  = false; // true — ще й дзеркало по діагоналі (8 променів)
-    constexpr float kSaturation = 0.9f;  // насиченість кольорів (0..1)
+    constexpr float kSpeed      = 1.0f;  // how fast the points move
+    constexpr float kTrailS     = 0.45f; // trail length (s)
+    constexpr bool  kEightFold  = false; // true = also mirror across the diagonal (8 rays)
+    constexpr float kSaturation = 0.9f;  // color saturation (0..1)
 }
 
 KaleidoscopeFace::KaleidoscopeFace() : rng_(static_cast<uint32_t>(time_us_64()) ^ 0x4A1Eu) {

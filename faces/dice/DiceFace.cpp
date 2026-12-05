@@ -14,15 +14,15 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kRollFlipS   = 0.07f; // як часто міняється грань під час тряски (с)
-    constexpr float kStillToLandS = 0.5f; // скільки лежати нерухомо, щоб кубик «впав» (с)
-    constexpr float kMaxSettleS  = 2.5f;  // якщо після тряски не кладуть — впасти самому (с)
-    constexpr bool  kRedOne      = true;  // одиниця червоною крапкою, як на класичних кубиках
+    constexpr float kRollFlipS   = 0.07f; // how often the face changes while shaken (s)
+    constexpr float kStillToLandS = 0.5f; // how long to lie still for the die to "land" (s)
+    constexpr float kMaxSettleS  = 2.5f;  // if not laid down after shaking, land anyway after (s)
+    constexpr bool  kRedOne      = true;  // the one as a red pip, like on classic dice
 
-    constexpr Color kPip{8.5f, 8.5f, 8.5f};      // білі крапки
-    constexpr Color kPipOne{10.0f, 0.0f, 0.0f};  // червона «одиниця»
+    constexpr Color kPip{8.5f, 8.5f, 8.5f};      // white pips
+    constexpr Color kPipOne{10.0f, 0.0f, 0.0f};  // red "one"
 
     // Pips are 2x2 blocks on a 3x3 grid (cells 0-1, 3-4, 6-7 each way).
     constexpr int kPos[3] = {0, 3, 6};

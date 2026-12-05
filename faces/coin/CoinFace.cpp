@@ -14,18 +14,18 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kSpinRadPerS  = 16.0f; // швидкість обертання під час тряски
-    constexpr float kLandS        = 1.1f;  // як довго монета сповільнюється до приземлення (с)
-    constexpr float kStillToLandS = 0.4f;  // скільки лежати нерухомо, щоб монета впала (с)
-    constexpr float kMaxSpinS     = 2.5f;  // якщо після тряски не кладуть — впасти самій (с)
-    constexpr float kGlintEveryS  = 4.0f;  // відблиск по монеті у спокої, раз на N секунд
+    constexpr float kSpinRadPerS  = 16.0f; // spin speed while shaken
+    constexpr float kLandS        = 1.1f;  // how long the coin takes to slow down and land (s)
+    constexpr float kStillToLandS = 0.4f;  // how long to lie still for the coin to land (s)
+    constexpr float kMaxSpinS     = 2.5f;  // if not laid down after shaking, land anyway after (s)
+    constexpr float kGlintEveryS  = 4.0f;  // a glint across the coin at rest, every N seconds
 
-    constexpr Color kGold{10.0f, 5.6f, 0.0f};        // «герб» — золота сторона
-    constexpr Color kGoldBright{10.0f, 9.5f, 3.4f};  // емблема-сонце
-    constexpr Color kSilver{6.0f, 6.5f, 7.5f};       // «цифра» — срібна сторона
-    constexpr Color kRim{7.0f, 4.0f, 1.0f};          // ребро, коли монета боком
+    constexpr Color kGold{10.0f, 5.6f, 0.0f};        // "heads": the gold side
+    constexpr Color kGoldBright{10.0f, 9.5f, 3.4f};  // sun emblem
+    constexpr Color kSilver{6.0f, 6.5f, 7.5f};       // "tails": the silver side
+    constexpr Color kRim{7.0f, 4.0f, 1.0f};          // rim, when the coin is edge-on
 
     // Emblems drawn on top of each face: 'B' brighter, 'D' dark (off).
     constexpr const char *kHeads[FACE_HEIGHT] = {

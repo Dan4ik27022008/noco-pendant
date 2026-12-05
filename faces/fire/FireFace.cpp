@@ -13,14 +13,14 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kStepS     = 0.045f; // швидкість полум'я (с на крок; менше = швидше)
-    constexpr float kCooling   = 0.19f;  // як швидко язики гаснуть угорі (більше = нижчий вогонь)
-    constexpr float kWindGain  = 2.2f;   // наскільки сильно нахил «здуває» полум'я
-    constexpr float kWindSign  = 1.0f;   // -1.0f — якщо полум'я хилиться не в той бік
+    constexpr float kStepS     = 0.045f; // flame speed (s per step; lower = faster)
+    constexpr float kCooling   = 0.19f;  // how fast the tongues die out higher up (higher = lower fire)
+    constexpr float kWindGain  = 2.2f;   // how strongly tilting "blows" the flames
+    constexpr float kWindSign  = 1.0f;   // -1.0f if the flames lean the wrong way
 
-    // Палітра: чорний -> темно-червоний -> помаранчевий -> яскраво-жовтий.
+    // Palette: black -> dark red -> orange -> bright yellow.
     constexpr GradientStop kPalette[] = {
         {0.00f, Color{0.0f, 0.0f, 0.0f}},
         {0.18f, Color{3.4f, 0.0f, 0.0f}},

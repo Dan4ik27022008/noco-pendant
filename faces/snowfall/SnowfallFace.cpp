@@ -14,16 +14,16 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kFlakesPerS = 2.2f;  // скільки сніжинок з'являється за секунду
-    constexpr float kFallSpeed  = 1.6f;  // швидкість падіння (пікселів/с)
-    constexpr float kDrift      = 0.6f;  // наскільки сніжинки погойдуються в боки
-    constexpr int   kMaxPile    = 16;    // більше снігу внизу (≈2 ряди) — він потроху тане
-    constexpr float kMeltEveryS = 0.35f; // як часто тане одна сніжинка зі сугробу, поки він завеликий (с)
+    constexpr float kFlakesPerS = 2.2f;  // how many snowflakes appear per second
+    constexpr float kFallSpeed  = 1.6f;  // falling speed (pixels/s)
+    constexpr float kDrift      = 0.6f;  // how much the flakes sway sideways
+    constexpr int   kMaxPile    = 16;    // beyond this much snow at the bottom (~2 rows) it slowly melts
+    constexpr float kMeltEveryS = 0.35f; // how often one flake melts from the drift while it's too big (s)
 
     constexpr Color kFlake{8.5f, 8.5f, 10.0f};
-    constexpr Color kPile{5.0f, 5.5f, 8.0f};    // сугроб трохи блакитніший і тьмяніший
+    constexpr Color kPile{5.0f, 5.5f, 8.0f};    // the drift is slightly bluer and dimmer
 }
 
 SnowfallFace::SnowfallFace() : rng_(static_cast<uint32_t>(time_us_64()) ^ 0x5A0Fu) {}

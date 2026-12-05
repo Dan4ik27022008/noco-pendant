@@ -14,26 +14,26 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr int   kBaseBlobs  = 4;      // скільки крапель воску у спокої (3–4)
-    constexpr float kRiseAccel  = 2.2f;   // сила спливання/занурення (пікселів/с²)
-    constexpr float kDrag       = 1.3f;   // в'язкість: більше = повільніше
-    constexpr float kHeatRate   = 0.22f;  // як швидко віск гріється внизу й холоне вгорі
-    constexpr float kMergeAfterS = 4.0f;  // через скільки секунд після струшування краплі зливаються
+    constexpr int   kBaseBlobs  = 4;      // how many wax blobs at rest (3-4)
+    constexpr float kRiseAccel  = 2.2f;   // strength of rising/sinking (pixels/s²)
+    constexpr float kDrag       = 1.3f;   // viscosity: higher = slower
+    constexpr float kHeatRate   = 0.22f;  // how fast the wax heats at the bottom and cools at the top
+    constexpr float kMergeAfterS = 4.0f;  // seconds after shaking before the blobs merge back
 
-    // Кольори воску: край краплі -> середина -> гаряче ядро.
+    // Wax colors: blob edge -> middle -> hot core.
     constexpr GradientStop kWax[] = {
-        {0.0f, Color{9.0f, 0.4f, 0.0f}},   // червоний край
-        {0.5f, Color{10.0f, 3.4f, 0.0f}},  // помаранчевий
-        {1.0f, Color{10.0f, 6.0f, 0.4f}},  // жовто-помаранчеве ядро
+        {0.0f, Color{9.0f, 0.4f, 0.0f}},   // red edge
+        {0.5f, Color{10.0f, 3.4f, 0.0f}},  // orange
+        {1.0f, Color{10.0f, 6.0f, 0.4f}},  // yellow-orange core
     };
-    // Тьмяна рідина навколо воску; Color{0,0,0} — вимкнути.
+    // Dim liquid around the wax; Color{0,0,0} = off.
     constexpr Color kLiquid{2.0f, 0.0f, 3.4f};
 
-    // Інші варіанти воску (замініть kWax):
-    //   синій:   {0.0, {0,2.0,9}}, {0.5, {0,5,10}}, {1.0, {3.4,8,10}}
-    //   зелений: {0.0, {0,6,0}},   {0.5, {3.4,9,0}}, {1.0, {7,10,2}}
+    // Other wax variants (replace kWax):
+    //   blue:    {0.0, {0,2.0,9}}, {0.5, {0,5,10}}, {1.0, {3.4,8,10}}
+    //   green:   {0.0, {0,6,0}},   {0.5, {3.4,9,0}}, {1.0, {7,10,2}}
 
     constexpr float kStartRadii[kBaseBlobs] = {1.35f, 1.15f, 1.0f, 0.9f};
     constexpr float kMinSplitR = 0.8f;

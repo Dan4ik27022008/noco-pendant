@@ -14,20 +14,20 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kSettleS  = 0.6f;  // скільки тримати нерухомо після тряски до відповіді (с)
-    constexpr float kRevealS  = 1.6f;  // як довго відповідь проявляється з туману (с)
-    constexpr float kShowS    = 6.0f;  // скільки відповідь тримається на екрані (с)
-    constexpr float kFadeOutS = 1.5f;  // як довго вона розчиняється назад у туман (с)
+    constexpr float kSettleS  = 0.6f;  // how long to hold still after shaking before the answer (s)
+    constexpr float kRevealS  = 1.6f;  // how long the answer takes to emerge from the fog (s)
+    constexpr float kShowS    = 6.0f;  // how long the answer stays on screen (s)
+    constexpr float kFadeOutS = 1.5f;  // how long it takes to dissolve back into the fog (s)
 
-    // Ймовірності відповідей (відносні ваги): Так / Ні / Спробуй ще.
+    // Answer probabilities (relative weights): Yes / No / Try again.
     constexpr int kWeightYes = 4;
     constexpr int kWeightNo = 4;
     constexpr int kWeightAgain = 2;
 
-    constexpr Color kFogDark{1.6f, 0.0f, 3.6f};   // глибокий фіолетово-синій туман
-    constexpr Color kFogLight{3.6f, 0.6f, 9.0f};  // світліші завитки туману
+    constexpr Color kFogDark{1.6f, 0.0f, 3.6f};   // deep violet-blue fog
+    constexpr Color kFogLight{3.6f, 0.6f, 9.0f};  // lighter swirls of fog
 
     constexpr Color kYesColor{0.0f, 9.0f, 0.0f};
     constexpr Color kNoColor{10.0f, 0.0f, 0.0f};

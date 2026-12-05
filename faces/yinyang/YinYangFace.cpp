@@ -11,13 +11,13 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kTurnSeconds = 24.0f; // за скільки секунд робить повний оберт (0 — не обертати)
+    constexpr float kTurnSeconds = 24.0f; // seconds per full turn (0 = don't rotate)
     constexpr bool  kClockwise   = true;
 
-    // «Чорна» половина не може бути чорною (вимкнений світлодіод зливається з
-    // фоном), тому вона глибоко-синя.
+    // The "black" half can't be black (an LED that's off blends into the
+    // background), so it's deep blue.
     constexpr Color kLight{8.5f, 8.5f, 7.5f};
     constexpr Color kDark{0.0f, 1.6f, 6.5f};
 

@@ -13,12 +13,12 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr bool  kEyeGlow     = true;   // червоне світіння в очницях
-    constexpr float kGlowPeriodS = 3.0f;   // період «дихання» світіння (с)
-    constexpr bool  kJawChatter  = true;   // щелепа час від часу клацає
-    constexpr float kChatterEveryS = 7.0f; // в середньому раз на N секунд
+    constexpr bool  kEyeGlow     = true;   // red glow in the eye sockets
+    constexpr float kGlowPeriodS = 3.0f;   // period of the glow's "breathing" (s)
+    constexpr bool  kJawChatter  = true;   // the jaw chatters now and then
+    constexpr float kChatterEveryS = 7.0f; // on average every N seconds
 
     constexpr Color kBone{8.5f, 8.0f, 6.5f};
     constexpr Color kEye{10.0f, 0.0f, 0.0f};

@@ -14,17 +14,17 @@ using namespace fx;
 
 namespace {
     // =========================================================================
-    // НАЛАШТУВАННЯ
+    // SETTINGS
     // =========================================================================
-    constexpr float kFishSpeed   = 1.3f;  // швидкість рибки (пікселів/с)
-    constexpr float kBubbleEvery = 1.0f;  // в середньому раз на N секунд з'являється бульбашка
-    constexpr float kBubbleSpeed = 2.0f;  // швидкість підйому бульбашок (пікселів/с)
-    constexpr bool  kSeaweed     = true;  // водорості на дні
+    constexpr float kFishSpeed   = 1.3f;  // fish speed (pixels/s)
+    constexpr float kBubbleEvery = 1.0f;  // on average a bubble appears every N seconds
+    constexpr float kBubbleSpeed = 2.0f;  // bubble rising speed (pixels/s)
+    constexpr bool  kSeaweed     = true;  // seaweed at the bottom
 
-    constexpr Color kFishBody{10.0f, 3.4f, 0.0f};  // помаранчева рибка
-    constexpr Color kFishTail{10.0f, 1.2f, 0.0f};  // хвіст трохи червоніший
+    constexpr Color kFishBody{10.0f, 3.4f, 0.0f};  // orange fish
+    constexpr Color kFishTail{10.0f, 1.2f, 0.0f};  // tail slightly redder
     constexpr Color kFishEye{8.5f, 8.5f, 8.5f};
-    constexpr Color kBubble{0.0f, 7.2f, 10.0f};    // бірюзові бульбашки
+    constexpr Color kBubble{0.0f, 7.2f, 10.0f};    // turquoise bubbles
     constexpr Color kWeed{0.0f, 6.0f, 1.0f};
 
     // The fish, facing right, two tail-wag frames. 'O' body, 'T' tail,
