@@ -63,12 +63,10 @@ public:
     }
 
     // Feed every sample of the IMU's 1 kHz stream here (main.cpp does), not
-    // just one per frame -- see DoubleTapDetector for why. Only the Z axis
-    // (the board's face normal) counts, so a knock on the face switches
-    // Faces but sideways handling doesn't. The switch itself happens at the
-    // next getFrame().
-    void feedTapSample(float accelZMg, uint64_t timeUs) {
-        if (tapDetector_.update(accelZMg, timeUs)) switchPending_ = true;
+    // just one per frame -- see DoubleTapDetector for why. Timestamps must
+    // never go backwards. The switch itself happens at the next getFrame().
+    void feedTapSample(const float accelMg[3], uint64_t timeUs) {
+        if (tapDetector_.update(accelMg[0], accelMg[1], accelMg[2], timeUs)) switchPending_ = true;
     }
 
     // After a gap in the sample stream (sleep), start tap detection afresh.
@@ -76,9 +74,13 @@ public:
 
     // See DoubleTapDetector::setRequiredSign / takeKnock.
     void setTapSign(int sign) { tapDetector_.setRequiredSign(sign); }
-    bool takeKnock(float &mg, bool &counted) { return tapDetector_.takeKnock(mg, counted); }
+    bool takeKnock(float &mg, int &verdict, float &motionBefore) {
+        return tapDetector_.takeKnock(mg, verdict, motionBefore);
+    }
 
     bool usesGyro() const override { return active_->usesGyro(); }
+
+    std::size_t activeIndex() const { return activeIndex_; }
 
 private:
     // Destroys whichever Face is live and creates the one at `index` in its

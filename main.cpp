@@ -150,6 +150,41 @@ static constexpr uint64_t kWakeShakeWindowUs  = 500000;    // вікно час�
 // across frames regardless of which Face is currently active.
 static std::array<std::array<std::array<float, 3>, FACE_HEIGHT>, FACE_WIDTH> ditherAcc;
 
+// ---------------------------------------------------------------------------
+// IMU recording over USB, for tuning tap detection on real data. Off until
+// the PC sends 'R' over the USB serial port (tools/imu-recorder does this);
+// 'S' stops it. While on, every 1 kHz sample, every knock the double-tap
+// detector sees and every face switch are streamed as text lines:
+//   S,<t_us>,<ax>,<ay>,<az>      accelerometer sample, mg
+//   K,<t_us>,<mg>,<counted 0/1>  knock (signed first spike) and its verdict
+//   W,<t_us>,<face index>        double-tap switched the face
+// and face-down sleep is held off so the pendant can lie on a table.
+// ---------------------------------------------------------------------------
+#if LIB_PICO_STDIO_USB
+static bool gRecording = false;
+static char gRecBuf[2048];
+static int gRecLen = 0;
+
+static void recFlush() {
+    if (gRecLen > 0) {
+        stdio_put_string(gRecBuf, gRecLen, false, false);
+        gRecLen = 0;
+    }
+}
+
+template <typename... Args>
+static void recLine(const char *fmt, Args... args) {
+    if (gRecLen > (int)sizeof(gRecBuf) - 64) recFlush();
+    int n = snprintf(gRecBuf + gRecLen, sizeof(gRecBuf) - gRecLen, fmt, args...);
+    if (n > 0) gRecLen += n;
+}
+#else
+static constexpr bool gRecording = false;
+template <typename... Args>
+static void recLine(const char *, Args...) {}
+static void recFlush() {}
+#endif
+
 static inline float clampf(float x, float lo, float hi) {
     if (x < lo) return lo;
     if (x > hi) return hi;
@@ -400,6 +435,7 @@ int main()
 
     uint64_t lastUs = time_us_64();
     uint64_t lastStreamUs = lastUs;
+    uint64_t lastTapSampleUs = 0;
     uint64_t nextFrameUs = lastUs;
     uint64_t awakeStartUs = lastUs;
     constexpr uint64_t kAutoPowerOffUs = static_cast<uint64_t>(kAutoPowerOffMinutes * 60.0f * 1000000.0f);
@@ -430,13 +466,40 @@ int main()
 
         // Everything the sensor measured since the last frame: every sample
         // goes to the double-tap detector, the newest one to the Face.
+#if LIB_PICO_STDIO_USB
+        // Recording on/off commands from the PC.
+        for (int c; (c = getchar_timeout_us(0)) >= 0;) {
+            if (c == 'R' && !gRecording) {
+                gRecording = true;
+                recLine("# REC start face=%u front_only=%d\n", (unsigned)switcher.activeIndex(), (int)kFrontTapsOnly);
+            } else if (c == 'S' && gRecording) {
+                recLine("# REC stop errors=%u\n", QMI8658_stream_errors());
+                recFlush();
+                gRecording = false;
+            }
+        }
+#endif
+
         QMI8658_StreamSample streamed;
-        uint32_t now32 = time_us_32();
+        // Sample times are the low 32 bits of the microsecond clock; widen
+        // them against a fresh reading of the full clock. The difference is
+        // signed on purpose: the stream's timer interrupt can add a sample
+        // *while* this loop runs, i.e. one newer than now64. Treating that
+        // as unsigned made it look ~71 minutes old, and such a jump back in
+        // time made the double-tap detector drop the first tap of a pair --
+        // the reason double-taps so often didn't register at all.
+        uint64_t now64 = time_us_64();
+        uint32_t now32 = (uint32_t)now64;
         while (QMI8658_stream_pop(&streamed)) {
             QMI8658_stream_convert(&streamed, acc, gyro);
-            // Sample times are 32-bit (they wrap every ~71 min); widen them.
-            uint64_t sampleUs = nowUs - (uint32_t)(now32 - streamed.t_us);
-            switcher.feedTapSample(acc[2], sampleUs);
+            if (gRecording) {
+                recLine("S,%u,%d,%d,%d\n", streamed.t_us, (int)acc[0], (int)acc[1], (int)acc[2]);
+            }
+            uint64_t sampleUs = now64 - (int64_t)(int32_t)(now32 - streamed.t_us);
+            if (sampleUs > lastTapSampleUs) {
+                switcher.feedTapSample(acc, sampleUs);
+                lastTapSampleUs = sampleUs;
+            }
             lastStreamUs = nowUs;
         }
         // Safety net: if the stream has stalled (bus errors, or it couldn't
@@ -445,7 +508,7 @@ int main()
             QMI8658_stream_stop();
             QMI8658_read_xyz(acc, gyro, nullptr);
             if (!gyroOn) gyro[0] = gyro[1] = gyro[2] = 0.0f;
-            switcher.feedTapSample(acc[2], nowUs);
+            switcher.resetTaps(); // a gap in the samples; don't read a jump across it as a tap
             QMI8658_stream_start(gyroOn);
             lastStreamUs = nowUs;
         }
@@ -495,7 +558,7 @@ int main()
             faceDownStillSec = 0.0f;
         }
 
-        if (autoOffExpired || faceDownStillSec >= kFaceDownSleepDelaySec) {
+        if (!gRecording && (autoOffExpired || faceDownStillSec >= kFaceDownSleepDelaySec)) {
             for (int x = 0; x < FACE_WIDTH; x++) {
                 for (int y = 0; y < FACE_HEIGHT; y++) {
                     ditherAcc[x][y][0] = ditherAcc[x][y][1] = ditherAcc[x][y][2] = 0.0f;
@@ -524,14 +587,24 @@ int main()
         }
 
         switcher.feedImu(sample);
+        std::size_t faceBefore = switcher.activeIndex();
         FaceFrame frame = switcher.getFrame(dtUs);
 
-        if constexpr (kPrintTaps) {
-            float knockMg;
-            bool counted;
-            if (switcher.takeKnock(knockMg, counted)) {
-                printf("knock %+.0f mg %s\n", knockMg, counted ? "counted" : "ignored (other side)");
+        {
+            static const char *const kVerdictText[] = {"counted", "ignored: other side", "ignored: was moving", "ignored: too weak"};
+            float knockMg, motionBefore;
+            int verdict;
+            if ((kPrintTaps || gRecording) && switcher.takeKnock(knockMg, verdict, motionBefore)) {
+                if (gRecording) {
+                    recLine("K,%u,%d,%d,%d,%d\n", (unsigned)nowUs, (int)knockMg, (int)(verdict == 0), verdict, (int)motionBefore);
+                } else {
+                    printf("knock %+.0f mg, motion before %.0f: %s\n", knockMg, motionBefore, kVerdictText[verdict & 3]);
+                }
             }
+            if (gRecording && switcher.activeIndex() != faceBefore) {
+                recLine("W,%u,%u\n", (unsigned)nowUs, (unsigned)switcher.activeIndex());
+            }
+            recFlush();
         }
 
         // A double-tap may have switched to a Face with different needs.
