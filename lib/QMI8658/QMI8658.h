@@ -490,6 +490,14 @@ extern void QMI8658_disableWakeOnMotion(void);
 // Power management helpers.
 // Awake mode: accel (+ gyro if gyro_enabled) at the QMI8658_init() settings.
 extern void QMI8658_set_active_mode(int gyro_enabled);
+// The sensor's built-in low-pass filters, used from then on by every
+// configuration that enables a filter (normal running; not wake-on-motion).
+// -1 = off, 0..3 = filter mode; the cutoff is a fraction of the output data
+// rate (1 kHz here) and mode 3 filters the least, 0 the most. Applies
+// immediately. Stop the stream around it.
+extern void QMI8658_set_lowpass(int acc_mode, int gyro_mode);
+extern unsigned char QMI8658_read_ctrl5(void);
+
 // Turns just the gyro on/off, leaving the accelerometer running.
 extern void QMI8658_set_gyro_enabled(int gyro_enabled);
 // Accel-only read in mg, same axes as QMI8658_read_xyz().

@@ -132,6 +132,17 @@ static constexpr uint32_t kShakeCheckWindowMs     = 1500;  // скільки ч�
 static constexpr uint32_t kDormantCheckMs         = 500;   // резервне пробудження для перевірки датчика (мс)
 static constexpr float    kDormantMoveMg          = 300.0f; // резерв: така зміна прискорення між перевірками = рух (мг)
 
+// Вбудовані фільтри нижніх частот датчика руху: -1 — вимкнено, 0..3 — режим
+// (3 — найслабше згладжування, 0 — найсильніше).
+// Акселерометр — вимкнено. Виміряно на цьому брелоку в спокої: шум і без
+// фільтра лише 3-5 мг (~0.3° нахилу, на екрані 8x8 непомітно), а жоден режим
+// фільтра його помітно не зменшив. Натомість фільтр згладжує саме ті різкі
+// сплески тривалістю 1-2 мс, якими є постукування, а розпізнавання налаштоване
+// на нефільтрованих даних. Гіроскоп використовують лише краб і Flappy як
+// ознаку руху — йому легкий фільтр не шкодить.
+static constexpr int   kAccelLowPassMode      = -1;
+static constexpr int   kGyroLowPassMode       = 3;
+
 // Подвійне постукування: рахувати лише постукування по екрану, а удари по
 // задній кришці (брелок б'ється об груди під час ходьби) ігнорувати.
 // Напрямок визначається з kFaceDownZSign. Пороги налаштовані за записами з
@@ -405,6 +416,7 @@ int main()
 #endif
 
     QMI8658_init();
+    QMI8658_set_lowpass(kAccelLowPassMode, kGyroLowPassMode);
     WS2812_init();
 
     // INT1 from the IMU, used only to wake from dormant sleep. Bus keeper
@@ -470,9 +482,23 @@ int main()
         // Everything the sensor measured since the last frame: every sample
         // goes to the double-tap detector, the newest one to the Face.
 #if LIB_PICO_STDIO_USB
-        // Recording on/off commands from the PC.
+        // Recording on/off commands from the PC; "L<0-3|x>" switches the
+        // accelerometer's low-pass filter (for testing it; not saved).
+        static bool lpfCommand = false;
         for (int c; (c = getchar_timeout_us(0)) >= 0;) {
-            if (c == 'R' && !gRecording) {
+            if (lpfCommand) {
+                lpfCommand = false;
+                int mode = (c >= '0' && c <= '3') ? c - '0' : -1;
+                QMI8658_stream_stop();
+                QMI8658_set_lowpass(mode, kGyroLowPassMode);
+                unsigned ctrl5 = QMI8658_read_ctrl5();
+                QMI8658_stream_start(gyroOn);
+                switcher.resetTaps();
+                recLine("# LPF accel=%d ctrl5=0x%02x\n", mode, ctrl5);
+                recFlush();
+            } else if (c == 'L') {
+                lpfCommand = true;
+            } else if (c == 'R' && !gRecording) {
                 gRecording = true;
                 recLine("# REC start face=%u front_only=%d\n", (unsigned)switcher.activeIndex(), (int)kFrontTapsOnly);
             } else if (c == 'S' && gRecording) {

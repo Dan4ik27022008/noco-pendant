@@ -35,6 +35,36 @@ static unsigned int imu_timestamp = 0;
 static struct QMI8658Config QMI8658_config;
 static unsigned char QMI8658_slave_addr = QMI8658_SLAVE_ADDR_L;
 
+// Low-pass filter settings applied whenever a config_* call asks for the
+// filter (QMI8658Lpf_Enable): -1 = off, 0..3 = the sensor's LPF mode (see
+// QMI8658_set_lowpass in QMI8658.h). Set with QMI8658_set_lowpass().
+static int s_acc_lpf_mode = -1;
+static int s_gyr_lpf_mode = -1;
+
+// CTRL5: bit 0 accel LPF enable, bits 2:1 accel LPF mode, bit 4 gyro LPF
+// enable, bits 6:5 gyro LPF mode. Each half is updated on its own, keeping
+// the other half as it is.
+#define CTRL5_ACC_MASK 0x0F
+#define CTRL5_GYR_MASK 0xF0
+
+static void QMI8658_update_ctrl5(unsigned char mask, unsigned char bits)
+{
+	unsigned char v = 0;
+	QMI8658_read_reg(QMI8658Register_Ctrl5, &v, 1);
+	v = (unsigned char)((v & ~mask) | (bits & mask));
+	QMI8658_write_reg(QMI8658Register_Ctrl5, v);
+}
+
+static unsigned char acc_lpf_bits(int mode)
+{
+	return mode < 0 ? 0 : (unsigned char)(0x01 | ((mode & 3) << 1));
+}
+
+static unsigned char gyr_lpf_bits(int mode)
+{
+	return mode < 0 ? 0 : (unsigned char)(0x10 | ((mode & 3) << 5));
+}
+
 unsigned char QMI8658_write_reg(unsigned char reg, unsigned char value)
 {
 	// The vendor version looped on a "ret" that was never set, so every
@@ -181,21 +211,10 @@ void QMI8658_config_acc(enum QMI8658_AccRange range, enum QMI8658_AccOdr odr, en
 		ctl_dada = (unsigned char)range | (unsigned char)odr;
 
 	QMI8658_write_reg(QMI8658Register_Ctrl2, ctl_dada);
-	// set LPF & HPF
-	QMI8658_read_reg(QMI8658Register_Ctrl5, &ctl_dada, 1);
-	ctl_dada &= 0xf0;
-	if (lpfEnable == QMI8658Lpf_Enable)
-	{
-		ctl_dada |= A_LSP_MODE_3;
-		ctl_dada |= 0x01;
-	}
-	else
-	{
-		ctl_dada &= ~0x01;
-	}
-	ctl_dada = 0x00;
-	QMI8658_write_reg(QMI8658Register_Ctrl5, ctl_dada);
-	// set LPF & HPF
+	// Low-pass filter: the configured one (QMI8658_set_lowpass) or off. The
+	// vendor code built this byte and then wrote 0 over it (and over the
+	// gyro's half too), so no filter was ever on.
+	QMI8658_update_ctrl5(CTRL5_ACC_MASK, lpfEnable == QMI8658Lpf_Enable ? acc_lpf_bits(s_acc_lpf_mode) : 0);
 }
 
 void QMI8658_config_gyro(enum QMI8658_GyrRange range, enum QMI8658_GyrOdr odr, enum QMI8658_LpfConfig lpfEnable, enum QMI8658_StConfig stEnable)
@@ -241,23 +260,22 @@ void QMI8658_config_gyro(enum QMI8658_GyrRange range, enum QMI8658_GyrOdr odr, e
 	else
 		ctl_dada = (unsigned char)range | (unsigned char)odr;
 	QMI8658_write_reg(QMI8658Register_Ctrl3, ctl_dada);
+	// Low-pass filter: the configured one (QMI8658_set_lowpass) or off.
+	QMI8658_update_ctrl5(CTRL5_GYR_MASK, lpfEnable == QMI8658Lpf_Enable ? gyr_lpf_bits(s_gyr_lpf_mode) : 0);
+}
 
-	// Conversion from degrees/s to rad/s if necessary
-	// set LPF & HPF
-	QMI8658_read_reg(QMI8658Register_Ctrl5, &ctl_dada, 1);
-	ctl_dada &= 0x0f;
-	if (lpfEnable == QMI8658Lpf_Enable)
-	{
-		ctl_dada |= G_LSP_MODE_3;
-		ctl_dada |= 0x10;
-	}
-	else
-	{
-		ctl_dada &= ~0x10;
-	}
-	ctl_dada = 0x00;
-	QMI8658_write_reg(QMI8658Register_Ctrl5, ctl_dada);
-	// set LPF & HPF
+void QMI8658_set_lowpass(int acc_mode, int gyro_mode)
+{
+	s_acc_lpf_mode = acc_mode < 0 ? -1 : (acc_mode & 3);
+	s_gyr_lpf_mode = gyro_mode < 0 ? -1 : (gyro_mode & 3);
+	QMI8658_update_ctrl5(0xFF, (unsigned char)(acc_lpf_bits(s_acc_lpf_mode) | gyr_lpf_bits(s_gyr_lpf_mode)));
+}
+
+unsigned char QMI8658_read_ctrl5(void)
+{
+	unsigned char v = 0;
+	QMI8658_read_reg(QMI8658Register_Ctrl5, &v, 1);
+	return v;
 }
 
 void QMI8658_config_mag(enum QMI8658_MagDev device, enum QMI8658_MagOdr odr)
